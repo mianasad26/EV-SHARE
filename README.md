@@ -44,7 +44,7 @@ Open `http://localhost:3000`. Set `NEXT_PUBLIC_API_URL=http://localhost:8000` in
 
 ## Deploy both services on Vercel
 
-Set the Vercel project Root Directory to `frontend/` and use the native Next.js framework. `frontend/vercel.json` only rewrites `/api/*`, `/docs`, and `/openapi.json` to the Python Function in `frontend/api/index.py`; it does not override Next.js routes or `/_next/*` assets. The entrypoint adds the repository parent to `sys.path` to import `backend.main:app`, and `frontend/requirements.txt` supplies the Python dependencies. Configure `DATABASE_URL`, `JWT_SECRET`, and `GROQ_API_KEY` in Vercel project settings. Leave `NEXT_PUBLIC_API_URL` unset to use same-origin API requests.
+Set the Vercel project Root Directory to `frontend/` and use the native Next.js framework. `frontend/vercel.json` rewrites `/api/*`, `/docs`, and `/openapi.json` to the Python Function in `frontend/api/index.py`, includes `../backend/**` in its bundle, and leaves Next.js routes and `/_next/*` assets to the native builder. The entrypoint adds the repository parent to `sys.path` to import `backend.main:app`, and `frontend/requirements.txt` supplies the Python dependencies. PostgreSQL URLs are normalized to the installed psycopg driver and default to `sslmode=require` on Vercel. Configure `DATABASE_URL`, `JWT_SECRET`, and `GROQ_API_KEY` in Vercel project settings. Leave `NEXT_PUBLIC_API_URL` unset to use same-origin API requests.
 
 For production builds:
 

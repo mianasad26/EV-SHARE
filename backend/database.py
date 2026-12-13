@@ -4,6 +4,7 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 from sqlalchemy import create_engine
+from sqlalchemy.engine import make_url
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
 
 
@@ -28,10 +29,15 @@ def _database_url() -> str:
         return _sqlite_fallback_url()
     if url.lower().startswith("sqlite") and os.getenv("VERCEL") == "1":
         return _sqlite_fallback_url()
-    if url.startswith("postgres://"):
-        return url.replace("postgres://", "postgresql+psycopg://", 1)
-    if url.startswith("postgresql://"):
-        return url.replace("postgresql://", "postgresql+psycopg://", 1)
+    parsed_url = make_url(url)
+    if parsed_url.drivername in {"postgres", "postgresql", "postgresql+psycopg"}:
+        query = dict(parsed_url.query)
+        if os.getenv("VERCEL") == "1":
+            query.setdefault("sslmode", "require")
+        return parsed_url.set(
+            drivername="postgresql+psycopg",
+            query=query,
+        ).render_as_string(hide_password=False)
     return url
 
 
