@@ -1,0 +1,214 @@
+"use client";
+
+import dynamic from "next/dynamic";
+import { useEffect, useMemo, useState } from "react";
+import { BatteryCharging, CalendarDays, CheckCircle2, Clock3, Search, X } from "lucide-react";
+import BookingCard from "@/components/BookingCard";
+import BookingModal from "@/components/BookingModal";
+import ChargerCard from "@/components/ChargerCard";
+import DashboardFrame from "@/components/DashboardFrame";
+import GrokChatWidget from "@/components/GrokChatWidget";
+import LocationFilters from "@/components/LocationFilters";
+import { DashboardTab } from "@/components/Sidebar";
+import { api, Booking, Charger, clearSession, User } from "@/lib/api";
+import { cityCoordinates } from "@/lib/locations";
+
+const ChargerMap = dynamic(() => import("@/components/ChargerMap"), {
+  ssr: false,
+  loading: () => <div className="panel flex h-[380px] items-center justify-center text-sm text-[#8C9991] sm:h-[520px]">Loading Pakistan map...</div>
+});
+
+const CONNECTORS = ["Type 2", "CCS2", "GB/T", "Type 1"];
+
+function distanceKm(from: [number, number], to: [number, number]) {
+  const radians = (value: number) => value * Math.PI / 180;
+  const deltaLatitude = radians(to[0] - from[0]);
+  const deltaLongitude = radians(to[1] - from[1]);
+  const a = Math.sin(deltaLatitude / 2) ** 2
+    + Math.cos(radians(from[0])) * Math.cos(radians(to[0])) * Math.sin(deltaLongitude / 2) ** 2;
+  return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+export default function CustomerDashboardView({ user }: { user: User }) {
+  const [tab, setTab] = useState<DashboardTab>("Home");
+  const [chargers, setChargers] = useState<Charger[]>([]);
+  const [bookings, setBookings] = useState<Booking[]>([]);
+  const [city, setCity] = useState("");
+  const [zone, setZone] = useState("");
+  const [connector, setConnector] = useState("");
+  const [keyword, setKeyword] = useState("");
+  const [maxPrice, setMaxPrice] = useState(150);
+  const [maxDistance, setMaxDistance] = useState(100);
+  const [loading, setLoading] = useState(true);
+  const [loggingOut, setLoggingOut] = useState(false);
+  const [busyId, setBusyId] = useState<number | null>(null);
+  const [selectedCharger, setSelectedCharger] = useState<Charger | null>(null);
+  const [selectedBooking, setSelectedBooking] = useState<Booking | null>(null);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    Promise.all([
+      api.chargers({ city: city || undefined, zone: zone || undefined }),
+      api.bookings()
+    ]).then(([chargerData, bookingData]) => {
+      if (!active) return;
+      setChargers(chargerData);
+      setBookings(bookingData);
+      setError("");
+    }).catch((reason) => {
+      if (active) setError(reason instanceof Error ? reason.message : "Unable to load charger data.");
+    }).finally(() => {
+      if (active) setLoading(false);
+    });
+    return () => { active = false; };
+  }, [city, zone]);
+
+  const filteredChargers = useMemo(() => chargers.filter((charger) => {
+    const matchesConnector = !connector || charger.connector_type === connector;
+    const matchesKeyword = !keyword || `${charger.title} ${charger.city} ${charger.zone}`.toLowerCase().includes(keyword.toLowerCase());
+    const matchesPrice = charger.price_per_kwh <= maxPrice;
+    const selectedCityCenter = cityCoordinates(city);
+    const matchesDistance = !city || !selectedCityCenter
+      || distanceKm(selectedCityCenter, [charger.latitude, charger.longitude]) <= maxDistance;
+    return matchesConnector && matchesKeyword && matchesPrice && matchesDistance;
+  }), [chargers, city, connector, keyword, maxPrice, maxDistance]);
+
+  function navigate(nextTab: DashboardTab) {
+    setTab(nextTab);
+    setNotice("");
+  }
+
+  function logout() {
+    setLoggingOut(true);
+    clearSession();
+    window.location.replace("/login");
+  }
+
+  async function updateBooking(booking: Booking, status: Booking["status"]) {
+    setBusyId(booking.id);
+    setError("");
+    try {
+      const result = await api.updateBooking(booking.id, status);
+      setBookings((current) => current.map((item) => item.id === result.id ? result : item));
+      setSelectedBooking((current) => current?.id === result.id ? result : current);
+      setNotice(status === "Cancelled" ? "Booking request cancelled." : `Booking ${status.toLowerCase()}.`);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Could not update this booking.");
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  const pendingCount = bookings.filter((booking) => booking.status === "Pending").length;
+  const acceptedCount = bookings.filter((booking) => booking.status === "Accepted").length;
+  const completedCount = bookings.filter((booking) => booking.status === "Completed").length;
+  const upcoming = bookings.filter((booking) => ["Pending", "Accepted"].includes(booking.status));
+
+  if (loggingOut) return null;
+  if (loading) return <LoadingDashboard />;
+
+  return (
+    <>
+      <DashboardFrame user={user} active={tab} onNavigate={navigate} onLogout={logout}>
+        {error && <Notice kind="error" text={error} onClose={() => setError("")} />}
+        {notice && <Notice kind="success" text={notice} onClose={() => setNotice("")} />}
+        {tab === "Home" && (
+          <section className="space-y-8">
+            <header className="relative overflow-hidden rounded-3xl border border-[#26372D] bg-[radial-gradient(ellipse_at_85%_10%,rgba(34,197,94,.20),transparent_35%),linear-gradient(115deg,#121A15,#0D1510)] px-6 py-9 sm:px-10 sm:py-12">
+              <p className="mb-4 inline-flex items-center gap-2 rounded-full border border-lime/20 bg-lime/10 px-3 py-1.5 text-[11px] font-semibold text-lime">THE NEIGHBOURHOOD CHARGING NETWORK</p>
+              <h1 className="relative z-10 max-w-3xl text-3xl font-bold leading-tight tracking-tight sm:text-4xl xl:text-[42px]">Charge your EV at verified neighbor homes across Pakistan.</h1>
+              <p className="mt-4 max-w-xl text-sm leading-6 text-[#AAB6AE]">Find trusted home chargers, transparent PKR rates, and a convenient stop along your route.</p>
+              <button onClick={() => navigate("Find Chargers")} className="primary-button mt-6">Find a charger <Search size={16} /></button>
+              <BatteryCharging className="pointer-events-none absolute -right-4 bottom-[-50px] hidden text-lime/[.08] lg:block" size={310} strokeWidth={0.75} />
+            </header>
+
+            <section>
+              <div className="mb-4 flex items-end justify-between"><div><p className="text-xs font-bold tracking-[.15em] text-lime">YOUR CHARGING ACTIVITY</p><h2 className="mt-1 text-xl font-bold">Driver booking summary</h2></div><button onClick={() => navigate("My Bookings")} className="text-sm font-semibold text-lime">View bookings</button></div>
+              <div className="grid gap-3 sm:grid-cols-3">
+                <Summary icon={Clock3} label="Awaiting host" value={pendingCount} />
+                <Summary icon={CheckCircle2} label="Accepted sessions" value={acceptedCount} />
+                <Summary icon={CalendarDays} label="Completed charges" value={completedCount} />
+              </div>
+            </section>
+
+            <section>
+              <div className="mb-4"><p className="text-xs font-bold tracking-[.15em] text-lime">SEARCH ALL PAKISTAN</p><h2 className="mt-1 text-xl font-bold">Find your next charge</h2></div>
+              <div className="panel grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_1fr_1fr_auto] lg:items-end">
+                <LocationFilters city={city} zone={zone} onCityChange={(value) => { setCity(value); setZone(""); }} onZoneChange={setZone} />
+                <label className="text-xs font-medium text-[#A7B2AB]">Connector type<select className="field mt-2 py-2.5" value={connector} onChange={(event) => setConnector(event.target.value)}><option value="">Any connector</option>{CONNECTORS.map((item) => <option key={item}>{item}</option>)}</select></label>
+                <label className="text-xs font-medium text-[#A7B2AB]">Search keyword<span className="relative mt-2 block"><Search size={16} className="absolute left-3 top-3 text-[#738078]" /><input className="field py-2.5 pl-9" value={keyword} onChange={(event) => setKeyword(event.target.value)} placeholder="City, zone, charger" /></span></label>
+              </div>
+            </section>
+            <section>
+              <div className="mb-4 flex items-end justify-between"><div><p className="text-xs font-bold tracking-[.15em] text-lime">NEARBY & READY</p><h2 className="mt-1 text-xl font-bold">Available chargers</h2></div><span className="text-xs text-[#829087]">{filteredChargers.length} available</span></div>
+              {filteredChargers.length ? <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{filteredChargers.slice(0, 3).map((charger) => <ChargerCard key={charger.id} charger={charger} onBook={setSelectedCharger} />)}</div> : <EmptyState title="No chargers match these filters" text="Select another city or adjust your search." />}
+            </section>
+            {upcoming.length > 0 && <section><h2 className="mb-4 text-lg font-bold">Upcoming requests</h2><div className="space-y-3">{upcoming.slice(0, 2).map((booking) => <BookingCard key={booking.id} booking={booking} host={false} busy={false} onOpen={() => setSelectedBooking(booking)} onUpdate={(status) => updateBooking(booking, status)} />)}</div></section>}
+          </section>
+        )}
+
+        {tab === "Find Chargers" && (
+          <section>
+            <Heading eyebrow="DISCOVER YOUR NEXT CHARGE" title="Find chargers across Pakistan" description="Choose a city and zone to explore approximate home charger locations. Exact street addresses remain private until your booking is accepted." />
+            <div className="panel mb-5 grid gap-5 p-5 md:grid-cols-2 xl:grid-cols-[1fr_1fr_1fr_1fr] xl:items-center">
+              <LocationFilters city={city} zone={zone} onCityChange={(value) => { setCity(value); setZone(""); }} onZoneChange={setZone} />
+              <label className="text-xs font-medium text-[#AAB6AE]">Connector type<select className="field mt-2 py-2.5" value={connector} onChange={(event) => setConnector(event.target.value)}><option value="">Any connector</option>{CONNECTORS.map((item) => <option key={item}>{item}</option>)}</select></label>
+              <label className="text-xs font-medium text-[#AAB6AE]">Search keyword<input className="field mt-2 py-2.5" value={keyword} onChange={(event) => setKeyword(event.target.value)} placeholder="City, zone, charger" /></label>
+              <label className="text-xs font-medium text-[#AAB6AE]">Max rate <span className="text-lime">PKR {maxPrice}/kWh</span><input className="mt-3 block w-full accent-lime" type="range" min="40" max="200" step="2" value={maxPrice} onChange={(event) => setMaxPrice(Number(event.target.value))} /></label>
+              {city && <label className="text-xs font-medium text-[#AAB6AE]">Distance from {city} center <span className="text-lime">{maxDistance} km</span><input className="mt-3 block w-full accent-lime" type="range" min="2" max="100" value={maxDistance} onChange={(event) => setMaxDistance(Number(event.target.value))} /></label>}
+            </div>
+            <div className="mb-3 flex items-center justify-between"><p className="text-sm text-[#AAB6AE]"><span className="font-semibold text-white">{filteredChargers.length}</span> chargers {city ? `in ${city}` : "across Pakistan"}</p><p className="text-[11px] text-[#839087]">Pins show approximate zones · 450 m privacy radius</p></div>
+            <ChargerMap chargers={filteredChargers} city={city} zone={zone} onBook={setSelectedCharger} />
+            <div className="mt-7 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">{filteredChargers.map((charger) => <ChargerCard key={charger.id} charger={charger} onBook={setSelectedCharger} />)}</div>
+            {!filteredChargers.length && <EmptyState title="No chargers match these filters" text="Try clearing the zone or selecting another city." />}
+          </section>
+        )}
+
+        {tab === "My Bookings" && (
+          <section>
+            <Heading eyebrow="YOUR CHARGING ACTIVITY" title="My bookings" description="Track your booking requests and see private arrival details for accepted sessions." />
+            {bookings.length ? <div className="space-y-4">{bookings.map((booking) => <BookingCard key={booking.id} booking={booking} host={false} busy={busyId === booking.id} onOpen={() => setSelectedBooking(booking)} onUpdate={(status) => updateBooking(booking, status)} />)}</div> : <EmptyState title="No bookings yet" text="Choose a city and find a home charger to get started." action="Find chargers" onAction={() => navigate("Find Chargers")} />}
+          </section>
+        )}
+
+        {tab === "Profile" && <Profile user={user} />}
+      </DashboardFrame>
+
+      {selectedCharger && <BookingModal charger={selectedCharger} onClose={() => setSelectedCharger(null)} onBooked={(booking) => { setBookings((current) => [booking, ...current]); setNotice("Booking request sent. Your host will review it shortly."); }} />}
+      {selectedBooking && <BookingModal booking={selectedBooking} onClose={() => setSelectedBooking(null)} />}
+      <GrokChatWidget />
+    </>
+  );
+}
+
+function Summary({ icon: Icon, label, value }: { icon: typeof Clock3; label: string; value: number }) {
+  return <div className="panel flex items-center gap-3 p-4"><div className="flex h-10 w-10 items-center justify-center rounded-xl bg-lime/10 text-lime"><Icon size={18} /></div><div><p className="text-xs text-[#829087]">{label}</p><p className="mt-1 text-base font-bold">{value}</p></div></div>;
+}
+
+function Heading({ eyebrow, title, description }: { eyebrow: string; title: string; description: string }) {
+  return <div className="mb-7"><p className="text-[10px] font-bold tracking-[.2em] text-lime">{eyebrow}</p><h1 className="mt-2 text-2xl font-bold tracking-tight sm:text-3xl">{title}</h1><p className="mt-2 max-w-2xl text-sm leading-6 text-[#93A097]">{description}</p></div>;
+}
+
+function EmptyState({ title, text, action, onAction }: { title: string; text: string; action?: string; onAction?: () => void }) {
+  return <div className="panel flex flex-col items-center px-6 py-12 text-center"><div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-lime/10 text-lime"><BatteryCharging size={23} /></div><h3 className="mt-4 font-semibold">{title}</h3><p className="mt-2 max-w-sm text-sm leading-6 text-[#8F9C94]">{text}</p>{action && onAction && <button className="primary-button mt-5" onClick={onAction}>{action}</button>}</div>;
+}
+
+function Profile({ user }: { user: User }) {
+  return (
+    <section className="max-w-3xl">
+      <Heading eyebrow="YOUR ACCOUNT" title="Profile & preferences" description="Your EV Share driver account." />
+      <div className="panel flex flex-col gap-5 p-6 sm:flex-row sm:items-center"><div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-lime/10 text-2xl font-bold text-lime">{user.name[0].toUpperCase()}</div><div><h2 className="text-lg font-bold">{user.name}</h2><p className="mt-1 text-sm text-[#93A097]">{user.email}</p><span className="mt-3 inline-flex rounded-full bg-lime/10 px-3 py-1 text-xs font-semibold text-lime">EV Driver</span></div></div>
+      <div className="panel mt-5 p-5"><h3 className="font-semibold">Privacy promise</h3><p className="mt-2 text-sm leading-6 text-[#9BA79F]">Map pins show only approximate neighbourhood locations. Exact street addresses and host arrival instructions are made available only for an accepted booking.</p></div>
+    </section>
+  );
+}
+
+function Notice({ kind, text, onClose }: { kind: "error" | "success"; text: string; onClose: () => void }) {
+  return <div role={kind === "error" ? "alert" : "status"} className={`mb-5 flex items-center justify-between gap-3 rounded-xl border px-4 py-3 text-sm ${kind === "error" ? "border-red-900/70 bg-red-950/30 text-red-200" : "border-lime/25 bg-lime/5 text-lime"}`}><span>{text}</span><button aria-label="Dismiss message" onClick={onClose}><X size={16} /></button></div>;
+}
+
+function LoadingDashboard() {
+  return <main className="flex min-h-screen items-center justify-center bg-ink text-sm text-[#96A39B]">Preparing your EV Share dashboard...</main>;
+}

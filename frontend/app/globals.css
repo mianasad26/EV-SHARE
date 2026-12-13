@@ -1,0 +1,45 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: dark;
+  background: #0b0f0e;
+  color: #f4f7f5;
+}
+
+* { box-sizing: border-box; }
+html { min-height: 100%; background: #0b0f0e; }
+body {
+  min-height: 100vh;
+  margin: 0;
+  background: #0b0f0e;
+  color: #f4f7f5;
+  font-family: Arial, Helvetica, sans-serif;
+}
+button, input, select, textarea { font: inherit; }
+button { cursor: pointer; }
+a { color: inherit; text-decoration: none; }
+::selection { background: #22c55e; color: #061008; }
+.mapboxgl-map { z-index: 0; font-family: Arial, Helvetica, sans-serif; }
+.mapboxgl-ctrl-group { overflow: hidden; border: 1px solid #1F2B26 !important; background: #131A17 !important; }
+.mapboxgl-ctrl-group button { background-color: #131A17 !important; }
+.mapboxgl-ctrl-group button span { filter: invert(1); }
+.mapboxgl-ctrl-attrib { background: rgb(11 15 14 / 82%) !important; color: #AFBBB3 !important; }
+.mapboxgl-ctrl-attrib a { color: #22C55E !important; }
+.mapboxgl-popup-content { border: 1px solid #1F2B26; border-radius: 14px !important; background: #131A17 !important; color: #F4F7F5 !important; box-shadow: 0 16px 48px rgb(0 0 0 / 40%) !important; }
+.mapboxgl-popup-close-button { padding: 5px 10px !important; color: #9BA79F !important; font-size: 19px !important; }
+.mapboxgl-popup-tip { border-top-color: #131A17 !important; border-bottom-color: #131A17 !important; }
+.evshare-map-pin { display: grid; width: 23px; height: 23px; place-items: center; border: 2px solid #0B0F0E; border-radius: 50% 50% 50% 4px; background: #22C55E; box-shadow: 0 0 0 5px rgb(34 197 94 / 20%), 0 5px 14px rgb(0 0 0 / 50%); cursor: pointer; transform: rotate(-45deg); }
+.evshare-map-pin-core { width: 6px; height: 6px; border-radius: 50%; background: #0B0F0E; }
+.evshare-map-popup { min-width: 190px; padding: 8px 2px 2px; }
+.evshare-map-popup h3 { margin: 0 18px 5px 0; font-size: 14px; font-weight: 700; }
+.evshare-map-popup p { margin: 4px 0; color: #9BA79F; font-size: 12px; line-height: 1.4; }
+.evshare-map-popup-action { width: 100%; margin-top: 9px; border: 0; border-radius: 9px; background: #22C55E; padding: 9px 10px; color: #07120A; font-size: 12px; font-weight: 700; }
+
+@layer components {
+  .panel { @apply rounded-2xl border border-line bg-panel; }
+  .field { @apply w-full rounded-xl border border-line bg-[#0B100E] px-4 py-3 text-sm text-white outline-none transition placeholder:text-[#69756F] focus:border-lime; }
+  .primary-button { @apply inline-flex items-center justify-center gap-2 rounded-xl bg-lime px-5 py-3 text-sm font-bold text-[#07120A] transition hover:bg-[#34d468] disabled:cursor-not-allowed disabled:opacity-50; }
+  .secondary-button { @apply inline-flex items-center justify-center gap-2 rounded-xl border border-line bg-[#18211D] px-4 py-2.5 text-sm font-semibold text-white transition hover:border-[#3B5146] hover:bg-[#1B2922]; }
+}

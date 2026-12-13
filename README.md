@@ -1,0 +1,63 @@
+# EV Share
+
+EV Share is a Pakistan-wide peer-to-peer home EV charging network. The frontend is a Next.js App Router application and the API is a FastAPI service backed by PostgreSQL (with an automatic local SQLite fallback).
+
+## Requirements
+
+- Node.js 20.9 or later and npm
+- Python 3.10 or later
+- A root `.env` file containing:
+
+```dotenv
+DATABASE_URL=postgresql://user:password@host:5432/database
+JWT_SECRET=replace-with-a-long-random-secret
+GROQ_API_KEY=your-groq-api-key
+NEXT_PUBLIC_MAPBOX_TOKEN=your-mapbox-public-token
+```
+
+The root `.env` is loaded by the backend and its Mapbox public token is read by the Next.js config; it is intentionally not committed. The same Mapbox token can be set in `frontend/.env.local`. `DATABASE_URL` can be a PostgreSQL connection URL; if PostgreSQL cannot be reached at startup, the API logs a warning and uses SQLite. On Vercel, that fallback database is at `/tmp/ev_share.db` and is ephemeral; configure a managed PostgreSQL URL for persistent data. The Groq key is needed for live AI responses; other application features work without it. Without a valid Mapbox token, charger search remains available with a clear map fallback.
+
+## Run the backend
+
+From the project root:
+
+```bash
+python -m venv .venv
+source .venv/bin/activate
+python -m pip install -r backend/requirements.txt
+python -m uvicorn backend.main:app --reload --host 0.0.0.0 --port 8000
+```
+
+The API is available at `http://localhost:8000`; interactive docs are at `http://localhost:8000/docs`. On startup it creates the tables, adds the `city` column to older databases when needed, and seeds sample chargers across Lahore, Islamabad, Rawalpindi, Karachi, Faisalabad, Multan, Peshawar, Sialkot, and Gujranwala.
+
+## Run the frontend
+
+In another terminal, from the project root:
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+Open `http://localhost:3000`. Set `NEXT_PUBLIC_API_URL=http://localhost:8000` in `frontend/.env.local` for local development; when unset, the frontend uses a relative `/api/...` URL, suitable for the single-domain Vercel deployment.
+
+## Deploy both services on Vercel
+
+Import the repository root as the Vercel project root so `vercel.json` can build the Next.js app from `frontend/` and route `/api/*`, `/docs`, and `/openapi.json` to FastAPI in `backend/main.py`. The root `requirements.txt` supplies the Python dependencies. Configure `DATABASE_URL`, `JWT_SECRET`, and `GROQ_API_KEY` in Vercel project settings. Leave `NEXT_PUBLIC_API_URL` unset to use same-origin API requests.
+
+For production builds:
+
+```bash
+cd frontend
+npm run lint
+npm run typecheck
+npm run build
+```
+
+## Key behavior
+
+- Register as a Customer or Host; passwords are salted and stored as bcrypt hashes, and API sessions use signed JWT bearer tokens.
+- Public charger responses contain rounded neighbourhood coordinates and never include street addresses or arrival instructions.
+- Host-only listing endpoints expose private charger details to the charger owner. Booking responses disclose those private details only when a booking is accepted.
+- The AI assistant uses Groq with the currently available charger inventory as its context. If `GROQ_API_KEY` is missing, the endpoint responds with a clear service-unavailable error.
