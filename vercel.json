@@ -21,16 +21,19 @@
       "dest": "backend/main.py"
     },
     {
-      "src": "/docs/(.*)",
-      "dest": "backend/main.py"
-    },
-    {
       "src": "/openapi.json",
       "dest": "backend/main.py"
     },
     {
+      "src": "/_next/static/(.*)",
+      "headers": {
+        "cache-control": "public, max-age=31536000, immutable"
+      },
+      "dest": "/frontend/_next/static/$1"
+    },
+    {
       "src": "/(.*)",
-      "dest": "frontend/$1"
+      "dest": "/frontend/$1"
     }
   ]
 }
