@@ -2,13 +2,18 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from ..auth import create_access_token, hash_password, verify_password
+from ..auth import create_access_token, get_current_user, hash_password, verify_password
 from ..database import get_db
 from ..models import User
-from ..schemas import TokenResponse, UserCreate, UserLogin
+from ..schemas import TokenResponse, UserCreate, UserLogin, UserPublic
 
 
 router = APIRouter(prefix="/api/auth", tags=["authentication"])
+
+
+@router.get("/me", response_model=UserPublic)
+def me(user: User = Depends(get_current_user)):
+    return user
 
 
 @router.post("/register", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)

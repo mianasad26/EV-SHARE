@@ -1,3 +1,4 @@
+import hashlib
 import os
 import unittest
 from types import SimpleNamespace
@@ -9,6 +10,7 @@ from groq import NotFoundError
 
 from backend.routers import ai_assistant
 from backend.routers.ai_assistant import (
+    AI_BUSY_MESSAGE,
     EMPTY_RESPONSE_FALLBACK,
     FALLBACK_MODEL,
     PRIMARY_MODEL,
@@ -44,6 +46,12 @@ def charger(title, city, zone):
         availability="Daily",
         is_available=True,
     )
+
+
+class ProviderServiceError(Exception):
+    def __init__(self, status_code):
+        super().__init__(f"provider error {status_code}")
+        self.status_code = status_code
 
 
 class AIAssistantTests(unittest.TestCase):
@@ -144,7 +152,7 @@ class AIAssistantTests(unittest.TestCase):
 
     @patch.dict(os.environ, {"GROQ_API_KEY": "test-key"})
     @patch("backend.routers.ai_assistant.Groq")
-    def test_all_not_found_models_return_exact_last_groq_error(self, groq_client):
+    def test_all_not_found_models_return_a_friendly_error(self, groq_client):
         response = httpx.Response(
             404,
             request=httpx.Request("POST", "https://api.groq.com"),
@@ -162,11 +170,53 @@ class AIAssistantTests(unittest.TestCase):
         with self.assertRaises(HTTPException) as raised:
             chat(AIChatRequest(message="Find a charger."), FakeDatabase([]))
 
-        self.assertIn("exact last Groq error", raised.exception.detail)
+        self.assertEqual(raised.exception.status_code, 503)
+        self.assertEqual(raised.exception.detail, AI_BUSY_MESSAGE)
         self.assertEqual(
             [call.kwargs["model"] for call in client.chat.completions.create.call_args_list],
             [PRIMARY_MODEL, FALLBACK_MODEL],
         )
+
+    @patch.dict(os.environ, {"GROQ_API_KEY": "test-key"})
+    @patch("backend.routers.ai_assistant.time.sleep")
+    @patch("backend.routers.ai_assistant.Groq")
+    def test_fallback_model_service_error_retries_primary_after_delay(self, groq_client, sleep):
+        api_key = "test-key"
+        ai_assistant._MODEL_CACHE[hashlib.sha256(api_key.encode("utf-8")).hexdigest()] = FALLBACK_MODEL
+        client = groq_client.return_value
+        completion = SimpleNamespace(
+            choices=[SimpleNamespace(message=SimpleNamespace(content="Try the nearby host charger."))]
+        )
+        client.chat.completions.create.side_effect = [ProviderServiceError(503), completion]
+
+        result = chat(AIChatRequest(message="Find a charger."), FakeDatabase([]))
+
+        self.assertEqual(result.reply, "Try the nearby host charger.")
+        self.assertEqual(
+            [call.kwargs["model"] for call in client.chat.completions.create.call_args_list],
+            [FALLBACK_MODEL, PRIMARY_MODEL],
+        )
+        sleep.assert_called_once_with(0.6)
+
+    @patch.dict(os.environ, {"GROQ_API_KEY": "test-key"})
+    @patch("backend.routers.ai_assistant.time.sleep")
+    @patch("backend.routers.ai_assistant.Groq")
+    def test_both_service_errors_return_only_friendly_message(self, groq_client, sleep):
+        api_key = "test-key"
+        ai_assistant._MODEL_CACHE[hashlib.sha256(api_key.encode("utf-8")).hexdigest()] = FALLBACK_MODEL
+        client = groq_client.return_value
+        client.chat.completions.create.side_effect = [
+            ProviderServiceError(500),
+            ProviderServiceError(503),
+        ]
+
+        with self.assertRaises(HTTPException) as raised:
+            chat(AIChatRequest(message="Find a charger."), FakeDatabase([]))
+
+        self.assertEqual(raised.exception.status_code, 503)
+        self.assertEqual(raised.exception.detail, AI_BUSY_MESSAGE)
+        self.assertNotIn("provider error", raised.exception.detail)
+        sleep.assert_called_once_with(0.6)
 
     @patch.dict(os.environ, {}, clear=True)
     def test_missing_groq_key_returns_clear_service_error(self):

@@ -1,5 +1,7 @@
 import hashlib
+import logging
 import os
+import time
 from collections import Counter
 from pathlib import Path
 
@@ -38,7 +40,9 @@ EXCLUDED_MODEL_TERMS = (
     "/o4",
 )
 EMPTY_RESPONSE_FALLBACK = "Sorry, I couldn't generate a response right now. Please try again."
+AI_BUSY_MESSAGE = "Our EV assistant is momentarily busy—please try again in a moment."
 _MODEL_CACHE: dict[str, str] = {}
+logger = logging.getLogger(__name__)
 
 
 def _available_chat_models(client: Groq) -> list[str]:
@@ -58,33 +62,50 @@ def _create_completion(client: Groq, api_key: str, messages: list[dict[str, str]
     attempted: set[str] = set()
     last_not_found: NotFoundError | None = None
 
+    def create_for_model(model: str):
+        return client.chat.completions.create(
+            model=model,
+            messages=messages,
+            temperature=0.3,
+            max_tokens=500,
+        )
+
+    def retry_after_service_error(model: str, error: Exception):
+        status_code = getattr(error, "status_code", None)
+        if status_code not in (500, 503) or model not in (PRIMARY_MODEL, FALLBACK_MODEL):
+            raise error
+        alternate_model = FALLBACK_MODEL if model == PRIMARY_MODEL else PRIMARY_MODEL
+        if alternate_model in attempted:
+            raise error
+
+        time.sleep(0.6)
+        completion = create_for_model(alternate_model)
+        _MODEL_CACHE[cache_key] = alternate_model
+        return completion
+
     cached_model = _MODEL_CACHE.get(cache_key)
     if cached_model:
         try:
-            return client.chat.completions.create(
-                model=cached_model,
-                messages=messages,
-                temperature=0.3,
-                max_tokens=500,
-            )
+            return create_for_model(cached_model)
         except NotFoundError as exc:
             last_not_found = exc
             attempted.add(cached_model)
             _MODEL_CACHE.pop(cache_key, None)
+        except Exception as exc:
+            attempted.add(cached_model)
+            return retry_after_service_error(cached_model, exc)
 
     for model in _available_chat_models(client):
         if model in attempted:
             continue
         try:
-            completion = client.chat.completions.create(
-                model=model,
-                messages=messages,
-                temperature=0.3,
-                max_tokens=500,
-            )
+            completion = create_for_model(model)
         except NotFoundError as exc:
             last_not_found = exc
             continue
+        except Exception as exc:
+            attempted.add(model)
+            return retry_after_service_error(model, exc)
         _MODEL_CACHE[cache_key] = model
         return completion
 
@@ -153,8 +174,9 @@ def chat(payload: AIChatRequest, db: Session = Depends(get_db)):
         ]
         completion = _create_completion(client, api_key, messages)
     except Exception as exc:
+        logger.exception("EV Share AI assistant request failed")
         raise HTTPException(
-            status_code=502,
-            detail=f"AI assistant request failed: {exc}",
+            status_code=503,
+            detail=AI_BUSY_MESSAGE,
         ) from exc
     return AIChatResponse(reply=_completion_text(completion))

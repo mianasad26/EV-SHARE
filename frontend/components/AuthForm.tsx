@@ -27,6 +27,7 @@ export default function AuthForm({ mode }: { mode: "login" | "register" }) {
         ? await api.register({ name, email, password, role })
         : await api.login({ email, password, role });
       saveSession(result.access_token, result.user);
+      router.prefetch("/dashboard");
       router.replace("/dashboard");
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Something went wrong. Please try again.");

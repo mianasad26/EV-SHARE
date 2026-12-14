@@ -7,6 +7,7 @@ import BookingCard from "@/components/BookingCard";
 import BookingModal from "@/components/BookingModal";
 import ChargerCard from "@/components/ChargerCard";
 import DashboardFrame from "@/components/DashboardFrame";
+import DashboardDataSkeletons from "@/components/DashboardDataSkeletons";
 import GrokChatWidget from "@/components/GrokChatWidget";
 import LocationFilters from "@/components/LocationFilters";
 import { DashboardTab } from "@/components/Sidebar";
@@ -117,7 +118,6 @@ export default function CustomerDashboardView({ user }: { user: User }) {
   const upcoming = bookings.filter((booking) => ["Pending", "Accepted"].includes(booking.status));
 
   if (loggingOut) return null;
-  if (loading) return <LoadingDashboard />;
 
   return (
     <>
@@ -145,11 +145,13 @@ export default function CustomerDashboardView({ user }: { user: User }) {
 
             <section>
               <div className="mb-4 flex items-end justify-between"><div><p className="text-xs font-bold tracking-[.15em] text-lime">YOUR CHARGING ACTIVITY</p><h2 className="mt-1 text-xl font-bold">Driver booking summary</h2></div><button onClick={() => navigate("My Bookings")} className="text-sm font-semibold text-lime">View bookings</button></div>
-              <div className="grid gap-3 sm:grid-cols-3">
-                <Summary icon={Clock3} label="Awaiting host" value={pendingCount} />
-                <Summary icon={CheckCircle2} label="Accepted sessions" value={acceptedCount} />
-                <Summary icon={CalendarDays} label="Completed charges" value={completedCount} />
-              </div>
+              {loading
+                ? <DashboardDataSkeletons count={3} className="grid gap-3 sm:grid-cols-3" />
+                : <div className="grid gap-3 sm:grid-cols-3">
+                    <Summary icon={Clock3} label="Awaiting host" value={pendingCount} />
+                    <Summary icon={CheckCircle2} label="Accepted sessions" value={acceptedCount} />
+                    <Summary icon={CalendarDays} label="Completed charges" value={completedCount} />
+                  </div>}
             </section>
 
             <section>
@@ -162,9 +164,13 @@ export default function CustomerDashboardView({ user }: { user: User }) {
             </section>
             <section>
               <div className="mb-4 flex items-end justify-between"><div><p className="text-xs font-bold tracking-[.15em] text-lime">NEARBY & READY</p><h2 className="mt-1 text-xl font-bold">Available chargers</h2></div><span className="text-xs text-[#829087]">{filteredChargers.length} available</span></div>
-              {filteredChargers.length ? <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{filteredChargers.slice(0, 3).map((charger) => <ChargerCard key={charger.id} charger={charger} onBook={setSelectedCharger} />)}</div> : <EmptyState title="No chargers match these filters" text="Select another city or adjust your search." />}
+              {loading
+                ? <DashboardDataSkeletons count={3} />
+                : filteredChargers.length
+                  ? <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{filteredChargers.slice(0, 3).map((charger) => <ChargerCard key={charger.id} charger={charger} onBook={setSelectedCharger} />)}</div>
+                  : <EmptyState title="No chargers match these filters" text="Select another city or adjust your search." />}
             </section>
-            {upcoming.length > 0 && <section><h2 className="mb-4 text-lg font-bold">Upcoming requests</h2><div className="space-y-3">{upcoming.slice(0, 2).map((booking) => <BookingCard key={booking.id} booking={booking} host={false} busy={false} onOpen={() => setSelectedBooking(booking)} onUpdate={(status) => updateBooking(booking, status)} />)}</div></section>}
+            {(loading || upcoming.length > 0) && <section><h2 className="mb-4 text-lg font-bold">Upcoming requests</h2>{loading ? <DashboardDataSkeletons count={2} className="grid gap-3" /> : <div className="space-y-3">{upcoming.slice(0, 2).map((booking) => <BookingCard key={booking.id} booking={booking} host={false} busy={false} onOpen={() => setSelectedBooking(booking)} onUpdate={(status) => updateBooking(booking, status)} />)}</div>}</section>}
           </section>
         )}
 
@@ -180,15 +186,21 @@ export default function CustomerDashboardView({ user }: { user: User }) {
             </div>
             <div className="mb-3 flex items-center justify-between"><p className="text-sm text-[#AAB6AE]"><span className="font-semibold text-white">{filteredChargers.length}</span> chargers {city ? `in ${city}` : "across Pakistan"}</p><p className="text-[11px] text-[#839087]">Pins show approximate zones · 450 m privacy radius</p></div>
             <ChargerMap chargers={filteredChargers} city={city} zone={zone} onBook={setSelectedCharger} />
-            <div className="mt-7 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">{filteredChargers.map((charger) => <ChargerCard key={charger.id} charger={charger} onBook={setSelectedCharger} />)}</div>
-            {!filteredChargers.length && <EmptyState title="No chargers match these filters" text="Try clearing the zone or selecting another city." />}
+            {loading
+              ? <div className="mt-7"><DashboardDataSkeletons count={3} /></div>
+              : <div className="mt-7 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">{filteredChargers.map((charger) => <ChargerCard key={charger.id} charger={charger} onBook={setSelectedCharger} />)}</div>}
+            {!loading && !filteredChargers.length && <EmptyState title="No chargers match these filters" text="Try clearing the zone or selecting another city." />}
           </section>
         )}
 
         {tab === "My Bookings" && (
           <section>
             <Heading eyebrow="YOUR CHARGING ACTIVITY" title="My bookings" description="Track your booking requests and see private arrival details for accepted sessions." />
-            {bookings.length ? <div className="space-y-4">{bookings.map((booking) => <BookingCard key={booking.id} booking={booking} host={false} busy={busyId === booking.id} onOpen={() => setSelectedBooking(booking)} onUpdate={(status) => updateBooking(booking, status)} />)}</div> : <EmptyState title="No bookings yet" text="Choose a city and find a home charger to get started." action="Find chargers" onAction={() => navigate("Find Chargers")} />}
+            {loading
+              ? <DashboardDataSkeletons count={2} className="grid gap-4" />
+              : bookings.length
+                ? <div className="space-y-4">{bookings.map((booking) => <BookingCard key={booking.id} booking={booking} host={false} busy={busyId === booking.id} onOpen={() => setSelectedBooking(booking)} onUpdate={(status) => updateBooking(booking, status)} />)}</div>
+                : <EmptyState title="No bookings yet" text="Choose a city and find a home charger to get started." action="Find chargers" onAction={() => navigate("Find Chargers")} />}
           </section>
         )}
 
@@ -228,6 +240,3 @@ function Notice({ kind, text, onClose }: { kind: "error" | "success"; text: stri
   return <div role={kind === "error" ? "alert" : "status"} className={`mb-5 flex items-center justify-between gap-3 rounded-xl border px-4 py-3 text-sm ${kind === "error" ? "border-red-900/70 bg-red-950/30 text-red-200" : "border-lime/25 bg-lime/5 text-lime"}`}><span>{text}</span><button aria-label="Dismiss message" onClick={onClose}><X size={16} /></button></div>;
 }
 
-function LoadingDashboard() {
-  return <main className="flex min-h-screen items-center justify-center bg-ink text-sm text-[#96A39B]">Preparing your EV Share dashboard...</main>;
-}

@@ -7,6 +7,7 @@ import BookingCard from "@/components/BookingCard";
 import BookingModal from "@/components/BookingModal";
 import ChargerEditor from "@/components/ChargerEditor";
 import DashboardFrame from "@/components/DashboardFrame";
+import DashboardDataSkeletons from "@/components/DashboardDataSkeletons";
 import { DashboardTab } from "@/components/Sidebar";
 import { useBookingNotifications } from "@/lib/bookingNotifications";
 import { api, Booking, Charger, ChargerPayload, ChargerUpdatePayload, clearSession, User } from "@/lib/api";
@@ -151,7 +152,6 @@ export default function HostDashboardView({ user }: { user: User }) {
   }
 
   if (loggingOut) return null;
-  if (loading) return <LoadingDashboard />;
 
   return (
     <>
@@ -177,16 +177,22 @@ export default function HostDashboardView({ user }: { user: User }) {
               <BatteryCharging className="pointer-events-none absolute -right-4 bottom-[-50px] hidden text-lime/[.08] lg:block" size={300} strokeWidth={0.75} />
             </header>
 
-            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-              <Stat icon={Wallet} label="Total earnings" value={`PKR ${earnings.toLocaleString()}`} />
-              <Stat icon={BatteryCharging} label="Active chargers" value={`${activeCount} / ${chargers.length}`} />
-              <Stat icon={Clock3} label="Pending requests" value={String(pending.length)} />
-              <Stat icon={Zap} label="Energy delivered" value={`${energyDelivered.toLocaleString()} kWh`} />
-            </div>
+            {loading
+              ? <DashboardDataSkeletons count={4} className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4" />
+              : <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                  <Stat icon={Wallet} label="Total earnings" value={`PKR ${earnings.toLocaleString()}`} />
+                  <Stat icon={BatteryCharging} label="Active chargers" value={`${activeCount} / ${chargers.length}`} />
+                  <Stat icon={Clock3} label="Pending requests" value={String(pending.length)} />
+                  <Stat icon={Zap} label="Energy delivered" value={`${energyDelivered.toLocaleString()} kWh`} />
+                </div>}
 
             <section>
               <div className="mb-4 flex items-end justify-between"><div><p className="text-xs font-bold tracking-[.15em] text-lime">DRIVER REQUESTS</p><h2 className="mt-1 text-xl font-bold">Incoming booking approvals</h2></div><button onClick={() => navigate("Booking Requests")} className="text-sm font-semibold text-lime">All requests</button></div>
-              {pending.length ? <div className="space-y-4">{pending.slice(0, 3).map((booking) => <BookingCard key={booking.id} booking={booking} host busy={busyId === booking.id} onOpen={() => setSelectedBooking(booking)} onUpdate={(status) => updateBooking(booking, status)} />)}</div> : <EmptyState title="You're all caught up" text="New driver booking requests will appear here." />}
+              {loading
+                ? <DashboardDataSkeletons count={2} className="grid gap-4" />
+                : pending.length
+                  ? <div className="space-y-4">{pending.slice(0, 3).map((booking) => <BookingCard key={booking.id} booking={booking} host busy={busyId === booking.id} onOpen={() => setSelectedBooking(booking)} onUpdate={(status) => updateBooking(booking, status)} />)}</div>
+                  : <EmptyState title="You're all caught up" text="New driver booking requests will appear here." />}
             </section>
 
             <section id="quick-add-charger">
@@ -204,7 +210,9 @@ export default function HostDashboardView({ user }: { user: User }) {
               {editingId !== null && <button className="secondary-button" onClick={() => setEditingId(null)}>Cancel editing</button>}
             </div>
             {editingId !== null && <div className="mb-6"><ChargerEditor key={selectedCharger?.id ?? editingId} charger={selectedCharger} onSave={(event) => saveCharger(event, editingId)} /></div>}
-            <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+            {loading
+              ? <div className="mb-6"><DashboardDataSkeletons count={3} /></div>
+              : <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
               {chargers.map((charger) => (
                 <article key={charger.id} className="panel p-5">
                   <div className="flex items-start justify-between gap-3"><div className="flex h-11 w-11 items-center justify-center rounded-xl bg-lime/10 text-lime"><MapPin size={20} /></div><span className={`rounded-full px-3 py-1 text-[11px] font-semibold ${charger.is_available ? "bg-lime/10 text-lime" : "bg-amber-400/10 text-amber-300"}`}>{charger.is_available ? "Available" : "Paused"}</span></div>
@@ -214,7 +222,7 @@ export default function HostDashboardView({ user }: { user: User }) {
                   <div className="mt-4 flex flex-wrap gap-2"><button className="secondary-button py-2 text-xs" onClick={() => setEditingId(charger.id)}><Pencil size={14} />Edit</button><button className="secondary-button py-2 text-xs" onClick={() => toggleAvailability(charger)}>{charger.is_available ? "Pause listing" : "Make available"}</button></div>
                 </article>
               ))}
-            </div>
+            </div>}
             {editingId === null && <ChargerEditor key="new-charger" onSave={(event) => saveCharger(event, null)} />}
             {!chargers.length && <div className="mt-6"><EmptyState title="No chargers listed yet" text="Add your first home charger to accept bookings from EV drivers." /></div>}
           </section>
@@ -223,7 +231,11 @@ export default function HostDashboardView({ user }: { user: User }) {
         {tab === "Booking Requests" && (
           <section>
             <Heading eyebrow="DRIVER BOOKINGS" title="Booking Requests" description="Accept or reject incoming requests. Accepted bookings reveal private arrival details only to the involved driver and host." />
-            {bookings.length ? <div className="space-y-4">{bookings.map((booking) => <BookingCard key={booking.id} booking={booking} host busy={busyId === booking.id} onOpen={() => setSelectedBooking(booking)} onUpdate={(status) => updateBooking(booking, status)} />)}</div> : <EmptyState title="No booking requests yet" text="Bookings for your active chargers will be listed here." />}
+            {loading
+              ? <DashboardDataSkeletons count={2} className="grid gap-4" />
+              : bookings.length
+                ? <div className="space-y-4">{bookings.map((booking) => <BookingCard key={booking.id} booking={booking} host busy={busyId === booking.id} onOpen={() => setSelectedBooking(booking)} onUpdate={(status) => updateBooking(booking, status)} />)}</div>
+                : <EmptyState title="No booking requests yet" text="Bookings for your active chargers will be listed here." />}
           </section>
         )}
 
@@ -259,6 +271,3 @@ function Notice({ kind, text, onClose }: { kind: "error" | "success"; text: stri
   return <div role={kind === "error" ? "alert" : "status"} className={`mb-5 flex items-center justify-between gap-3 rounded-xl border px-4 py-3 text-sm ${kind === "error" ? "border-red-900/70 bg-red-950/30 text-red-200" : "border-lime/25 bg-lime/5 text-lime"}`}><span>{text}</span><button aria-label="Dismiss message" onClick={onClose}><X size={16} /></button></div>;
 }
 
-function LoadingDashboard() {
-  return <main className="flex min-h-screen items-center justify-center bg-ink text-sm text-[#96A39B]">Preparing your host dashboard...</main>;
-}

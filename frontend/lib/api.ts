@@ -7,6 +7,13 @@ export type User = {
   role: "Customer" | "Host";
 };
 
+export class ApiError extends Error {
+  constructor(message: string, public readonly status: number, public readonly path: string) {
+    super(message);
+    this.name = "ApiError";
+  }
+}
+
 export type Charger = {
   id: number;
   title: string;
@@ -131,13 +138,18 @@ export function clearSession() {
   notifySessionChange();
 }
 
-async function request<T>(path: string, init: RequestInit = {}, authenticated = false): Promise<T> {
+async function request<T>(
+  path: string,
+  init: RequestInit = {},
+  authenticated = false,
+  optionalAuthentication = false
+): Promise<T> {
   const headers = new Headers(init.headers);
   if (init.body && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
-  if (authenticated) {
+  if (authenticated || optionalAuthentication) {
     const token = getToken();
-    if (!token) throw new Error("Please sign in to continue.");
-    headers.set("Authorization", `Bearer ${token}`);
+    if (!token && authenticated) throw new Error("Please sign in to continue.");
+    if (token) headers.set("Authorization", `Bearer ${token}`);
   }
   let response: Response;
   try {
@@ -148,12 +160,17 @@ async function request<T>(path: string, init: RequestInit = {}, authenticated = 
   const data = await response.json().catch(() => null);
   if (!response.ok) {
     const detail = data?.detail;
-    throw new Error(typeof detail === "string" ? detail : `Request failed (${response.status}).`);
+    throw new ApiError(
+      typeof detail === "string" ? detail : `Request failed (${response.status}).`,
+      response.status,
+      path
+    );
   }
   return data as T;
 }
 
 export const api = {
+  me: () => request<User>("/api/auth/me", {}, false, true),
   register: (body: { name: string; email: string; password: string; role: User["role"] }) =>
     request<{ access_token: string; user: User }>("/api/auth/register", {
       method: "POST",
