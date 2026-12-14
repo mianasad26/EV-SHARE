@@ -57,3 +57,4 @@ class Booking(Base):
     status: Mapped[str] = mapped_column(String(20), default="Pending", index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
     charger: Mapped[Charger] = relationship(back_populates="bookings")
+    customer: Mapped[User] = relationship()

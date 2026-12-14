@@ -106,6 +106,7 @@ class BookingStatusUpdate(BaseModel):
 
 class BookingResponse(BaseModel):
     id: int
+    customer_name: str
     charger_id: int
     charger_title: str
     city: str

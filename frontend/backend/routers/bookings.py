@@ -17,6 +17,7 @@ def _serialize(booking: Booking, reveal_private: bool = False) -> dict:
     accepted = reveal_private and booking.status == "Accepted"
     return {
         "id": booking.id,
+        "customer_name": booking.customer.name,
         "charger_id": charger.id,
         "charger_title": charger.title,
         "city": charger.city,

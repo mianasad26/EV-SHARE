@@ -28,6 +28,7 @@ export type Charger = {
 
 export type Booking = {
   id: number;
+  customer_name: string;
   charger_id: number;
   charger_title: string;
   city: string;

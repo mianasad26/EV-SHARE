@@ -8,6 +8,7 @@ import BookingModal from "@/components/BookingModal";
 import ChargerEditor from "@/components/ChargerEditor";
 import DashboardFrame from "@/components/DashboardFrame";
 import { DashboardTab } from "@/components/Sidebar";
+import { useBookingNotifications } from "@/lib/bookingNotifications";
 import { api, Booking, Charger, ChargerPayload, ChargerUpdatePayload, clearSession, User } from "@/lib/api";
 
 export default function HostDashboardView({ user }: { user: User }) {
@@ -49,6 +50,15 @@ export default function HostDashboardView({ user }: { user: User }) {
     });
     return () => { active = false; };
   }, []);
+
+  const liveNotifications = useBookingNotifications({
+    role: "Host",
+    userId: user.id,
+    enabled: !loading,
+    initialBookings: bookings,
+    onBookings: setBookings,
+    onError: setError
+  });
 
   const pending = useMemo(() => bookings.filter((booking) => booking.status === "Pending"), [bookings]);
   const completed = useMemo(() => bookings.filter((booking) => booking.status === "Completed"), [bookings]);
@@ -145,7 +155,16 @@ export default function HostDashboardView({ user }: { user: User }) {
 
   return (
     <>
-      <DashboardFrame user={user} active={tab} onNavigate={navigate} onLogout={logout}>
+      <DashboardFrame
+        user={user}
+        active={tab}
+        onNavigate={navigate}
+        onLogout={logout}
+        bookingAlert={liveNotifications.alert}
+        unreadNotificationCount={liveNotifications.unreadCount}
+        onDismissBookingAlert={liveNotifications.clearAlert}
+        onClearUnreadNotifications={liveNotifications.clearUnread}
+      >
         {error && <Notice kind="error" text={error} onClose={() => setError("")} />}
         {notice && <Notice kind="success" text={notice} onClose={() => setNotice("")} />}
         {tab === "Host Overview" && (

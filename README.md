@@ -28,7 +28,7 @@ python -m pip install -r backend/requirements.txt
 python -m uvicorn backend.main:app --reload --host 0.0.0.0 --port 8000
 ```
 
-The API is available at `http://localhost:8000`; interactive docs are at `http://localhost:8000/docs`. On startup it creates the tables, adds the `city` column to older databases when needed, and seeds sample chargers across Lahore, Islamabad, Rawalpindi, Karachi, Faisalabad, Multan, Peshawar, Sialkot, and Gujranwala.
+The API is available at `http://localhost:8000`; interactive docs are at `http://localhost:8000/docs`. On startup it creates the tables, adds the `city` column to older databases when needed, and removes legacy unowned or demo-owned charger listings. Chargers are added only by registered hosts.
 
 ## Run the frontend
 
@@ -59,5 +59,7 @@ npm run build
 
 - Register as a Customer or Host; passwords are salted and stored as bcrypt hashes, and API sessions use signed JWT bearer tokens.
 - Public charger responses contain rounded neighbourhood coordinates and never include street addresses or arrival instructions.
+- Charger listings come only from registered host accounts; startup no longer seeds demo chargers and removes legacy unowned/demo-owned listings.
 - Host-only listing endpoints expose private charger details to the charger owner. Booking responses disclose those private details only when a booking is accepted.
+- Host and customer dashboards poll booking changes every five seconds, with in-app alerts, unread badges, optional OS notifications, and PWA service-worker support.
 - The AI assistant uses Groq with the currently available charger inventory as its context. If `GROQ_API_KEY` is missing, the endpoint responds with a clear service-unavailable error.

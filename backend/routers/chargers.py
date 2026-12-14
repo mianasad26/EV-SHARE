@@ -21,7 +21,7 @@ def list_chargers(
     available_only: bool = True,
     db: Session = Depends(get_db),
 ):
-    query = db.query(Charger)
+    query = db.query(Charger).filter(Charger.host_id.is_not(None))
     if available_only:
         query = query.filter(Charger.is_available.is_(True))
     if city:

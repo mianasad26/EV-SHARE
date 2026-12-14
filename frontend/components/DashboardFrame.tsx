@@ -1,6 +1,10 @@
 "use client";
 
+import { Bell } from "lucide-react";
 import { useState } from "react";
+import BookingNotificationBanner from "@/components/BookingNotificationBanner";
+import NotificationPermissionBanner from "@/components/NotificationPermissionBanner";
+import { BookingAlert } from "@/lib/bookingNotifications";
 import { User } from "@/lib/api";
 import Sidebar, { DashboardTab, tabsForUser } from "@/components/Sidebar";
 
@@ -9,12 +13,20 @@ export default function DashboardFrame({
   active,
   onNavigate,
   onLogout,
+  bookingAlert,
+  unreadNotificationCount,
+  onDismissBookingAlert,
+  onClearUnreadNotifications,
   children
 }: {
   user: User;
   active: DashboardTab;
   onNavigate: (tab: DashboardTab) => void;
   onLogout: () => void;
+  bookingAlert: BookingAlert | null;
+  unreadNotificationCount: number;
+  onDismissBookingAlert: () => void;
+  onClearUnreadNotifications: () => void;
   children: React.ReactNode;
 }) {
   const [mobileMenu, setMobileMenu] = useState(false);
@@ -32,11 +44,28 @@ export default function DashboardFrame({
           <div className="flex items-center justify-between">
             <button className="flex items-center gap-2 text-lg font-black lg:hidden" onClick={() => setMobileMenu((open) => !open)}><span className="text-lime">⚡</span>EV <span className="text-lime">Share</span></button>
             <div className="hidden lg:block"><p className="text-xs text-[#839087]">EV Share / {active}</p><p className="mt-1 text-sm font-semibold">{active}</p></div>
-            <div className="flex items-center gap-3"><span className="hidden rounded-full border border-line bg-panel px-3 py-1.5 text-xs text-[#A6B1AA] sm:inline-flex">{user.role === "Host" ? "Home Owner" : "EV Driver"}</span><div className="flex h-9 w-9 items-center justify-center rounded-full bg-lime/15 text-sm font-bold text-lime">{user.name[0].toUpperCase()}</div></div>
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                aria-label={`${unreadNotificationCount} unread booking notifications`}
+                title="Clear unread notification badge"
+                onClick={onClearUnreadNotifications}
+                className="relative flex h-9 w-9 items-center justify-center rounded-full border border-line bg-panel text-[#B8C3BB] transition hover:border-lime/30 hover:text-lime"
+              >
+                <Bell size={17} />
+                {unreadNotificationCount > 0 && <span className="absolute -right-1 -top-1 flex min-h-4 min-w-4 items-center justify-center rounded-full bg-lime px-1 text-[9px] font-bold text-[#07120A]">{unreadNotificationCount > 99 ? "99+" : unreadNotificationCount}</span>}
+              </button>
+              <span className="hidden rounded-full border border-line bg-panel px-3 py-1.5 text-xs text-[#A6B1AA] sm:inline-flex">{user.role === "Host" ? "Home Owner" : "EV Driver"}</span>
+              <div className="flex h-9 w-9 items-center justify-center rounded-full bg-lime/15 text-sm font-bold text-lime">{user.name[0].toUpperCase()}</div>
+            </div>
           </div>
           {mobileMenu && <nav className="mt-3 flex gap-2 overflow-x-auto pb-1 lg:hidden">{tabsForUser(user).map((tab) => <button key={tab} onClick={() => navigate(tab)} className={`whitespace-nowrap rounded-lg px-3 py-2 text-xs ${active === tab ? "bg-lime text-[#07120A]" : "bg-panel text-[#B5C0B9]"}`}>{tab}</button>)}<button onClick={onLogout} className="whitespace-nowrap rounded-lg bg-panel px-3 py-2 text-xs text-[#B5C0B9]">Log out</button></nav>}
         </header>
-        <main className="mx-auto max-w-[1500px] px-4 py-7 sm:px-7 sm:py-9 lg:px-10">{children}</main>
+        {bookingAlert && <BookingNotificationBanner alert={bookingAlert} onDismiss={onDismissBookingAlert} />}
+        <main className="mx-auto max-w-[1500px] px-4 py-7 sm:px-7 sm:py-9 lg:px-10">
+          <NotificationPermissionBanner />
+          {children}
+        </main>
       </div>
     </div>
   );

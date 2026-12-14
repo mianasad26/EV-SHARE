@@ -114,7 +114,11 @@ def chat(payload: AIChatRequest, db: Session = Depends(get_db)):
     api_key = os.getenv("GROQ_API_KEY", "").strip()
     if not api_key:
         raise HTTPException(status_code=503, detail="AI assistant is unavailable: GROQ_API_KEY is not configured.")
-    chargers = db.query(Charger).filter(Charger.is_available.is_(True)).all()
+    chargers = (
+        db.query(Charger)
+        .filter(Charger.host_id.is_not(None), Charger.is_available.is_(True))
+        .all()
+    )
     city_counts = Counter(charger.city for charger in chargers)
     city_summary = ", ".join(
         f"{city}: {count}" for city, count in sorted(city_counts.items())

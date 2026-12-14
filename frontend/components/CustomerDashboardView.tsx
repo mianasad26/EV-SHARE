@@ -10,6 +10,7 @@ import DashboardFrame from "@/components/DashboardFrame";
 import GrokChatWidget from "@/components/GrokChatWidget";
 import LocationFilters from "@/components/LocationFilters";
 import { DashboardTab } from "@/components/Sidebar";
+import { useBookingNotifications } from "@/lib/bookingNotifications";
 import { api, Booking, Charger, clearSession, User } from "@/lib/api";
 import { cityCoordinates } from "@/lib/locations";
 
@@ -65,6 +66,15 @@ export default function CustomerDashboardView({ user }: { user: User }) {
     return () => { active = false; };
   }, [city, zone]);
 
+  const liveNotifications = useBookingNotifications({
+    role: "Customer",
+    userId: user.id,
+    enabled: !loading,
+    initialBookings: bookings,
+    onBookings: setBookings,
+    onError: setError
+  });
+
   const filteredChargers = useMemo(() => chargers.filter((charger) => {
     const matchesConnector = !connector || charger.connector_type === connector;
     const matchesKeyword = !keyword || `${charger.title} ${charger.city} ${charger.zone}`.toLowerCase().includes(keyword.toLowerCase());
@@ -111,7 +121,16 @@ export default function CustomerDashboardView({ user }: { user: User }) {
 
   return (
     <>
-      <DashboardFrame user={user} active={tab} onNavigate={navigate} onLogout={logout}>
+      <DashboardFrame
+        user={user}
+        active={tab}
+        onNavigate={navigate}
+        onLogout={logout}
+        bookingAlert={liveNotifications.alert}
+        unreadNotificationCount={liveNotifications.unreadCount}
+        onDismissBookingAlert={liveNotifications.clearAlert}
+        onClearUnreadNotifications={liveNotifications.clearUnread}
+      >
         {error && <Notice kind="error" text={error} onClose={() => setError("")} />}
         {notice && <Notice kind="success" text={notice} onClose={() => setNotice("")} />}
         {tab === "Home" && (
@@ -176,7 +195,7 @@ export default function CustomerDashboardView({ user }: { user: User }) {
         {tab === "Profile" && <Profile user={user} />}
       </DashboardFrame>
 
-      {selectedCharger && <BookingModal charger={selectedCharger} onClose={() => setSelectedCharger(null)} onBooked={(booking) => { setBookings((current) => [booking, ...current]); setNotice("Booking request sent. Your host will review it shortly."); }} />}
+      {selectedCharger && <BookingModal charger={selectedCharger} onClose={() => setSelectedCharger(null)} onBooked={(booking) => { liveNotifications.trackBooking(booking); setBookings((current) => [booking, ...current]); setNotice("Booking request sent. Your host will review it shortly."); }} />}
       {selectedBooking && <BookingModal booking={selectedBooking} onClose={() => setSelectedBooking(null)} />}
       <GrokChatWidget />
     </>
