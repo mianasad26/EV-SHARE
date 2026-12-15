@@ -2,24 +2,28 @@
 
 import mapboxgl from "mapbox-gl";
 import { LocateFixed, MapPin } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 const MAPBOX_TOKEN = process.env.NEXT_PUBLIC_MAPBOX_TOKEN;
 
 export default function ChargerLocationPicker({
   latitude,
   longitude,
-  onChange
+  onChange,
+  autoLocate = false
 }: {
   latitude: number;
   longitude: number;
-  onChange: (latitude: number, longitude: number) => void;
+  onChange: (latitude: number, longitude: number, source: "gps" | "manual") => void;
+  autoLocate?: boolean;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<mapboxgl.Map | null>(null);
   const markerRef = useRef<mapboxgl.Marker | null>(null);
   const onChangeRef = useRef(onChange);
   const initialLocationRef = useRef<[number, number]>([latitude, longitude]);
+  const geolocationRequestRef = useRef(0);
+  const autoLocateRequestedRef = useRef(false);
   const [locating, setLocating] = useState(false);
   const [locationError, setLocationError] = useState("");
 
@@ -27,13 +31,17 @@ export default function ChargerLocationPicker({
     onChangeRef.current = onChange;
   }, [onChange]);
 
-  function pickCoordinates(nextLatitude: number, nextLongitude: number, flyTo = false) {
+  const pickCoordinates = useCallback((nextLatitude: number, nextLongitude: number, source: "gps" | "manual", flyTo = false) => {
+    if (source === "manual") {
+      geolocationRequestRef.current += 1;
+      setLocating(false);
+    }
     markerRef.current?.setLngLat([nextLongitude, nextLatitude]);
     if (flyTo) mapRef.current?.flyTo({ center: [nextLongitude, nextLatitude], zoom: 15, duration: 700 });
-    onChangeRef.current(nextLatitude, nextLongitude);
-  }
+    onChangeRef.current(nextLatitude, nextLongitude, source);
+  }, []);
 
-  function useCurrentLocation() {
+  const requestCurrentLocation = useCallback(() => {
     setLocationError("");
     if (!navigator.geolocation) {
       setLocationError("Location is not supported by this browser. You can still pin the map manually.");
@@ -41,16 +49,19 @@ export default function ChargerLocationPicker({
     }
 
     setLocating(true);
+    const requestId = ++geolocationRequestRef.current;
     navigator.geolocation.getCurrentPosition(
       ({ coords }) => {
+        if (requestId !== geolocationRequestRef.current) return;
         setLocating(false);
         if (coords.latitude < 23.5 || coords.latitude > 37.5 || coords.longitude < 60 || coords.longitude > 78) {
           setLocationError("Your current location is outside Pakistan. Choose the charger location on the map.");
           return;
         }
-        pickCoordinates(coords.latitude, coords.longitude, true);
+        pickCoordinates(coords.latitude, coords.longitude, "gps", true);
       },
       (error) => {
+        if (requestId !== geolocationRequestRef.current) return;
         setLocating(false);
         setLocationError(error.code === error.PERMISSION_DENIED
           ? "Location permission was denied. Allow access in your browser settings or pin the map manually."
@@ -58,7 +69,14 @@ export default function ChargerLocationPicker({
       },
       { enableHighAccuracy: true, timeout: 12_000, maximumAge: 60_000 }
     );
-  }
+  }, [pickCoordinates]);
+
+  useEffect(() => {
+    if (autoLocate && !autoLocateRequestedRef.current) {
+      autoLocateRequestedRef.current = true;
+      requestCurrentLocation();
+    }
+  }, [autoLocate, requestCurrentLocation]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -81,10 +99,10 @@ export default function ChargerLocationPicker({
     mapRef.current = map;
     markerRef.current = marker;
 
-    map.on("click", (event) => pickCoordinates(event.lngLat.lat, event.lngLat.lng));
+    map.on("click", (event) => pickCoordinates(event.lngLat.lat, event.lngLat.lng, "manual"));
     const syncDraggedCoordinates = () => {
       const position = marker.getLngLat();
-      onChangeRef.current(position.lat, position.lng);
+      onChangeRef.current(position.lat, position.lng, "manual");
     };
     marker.on("drag", syncDraggedCoordinates);
     marker.on("dragend", syncDraggedCoordinates);
@@ -94,7 +112,7 @@ export default function ChargerLocationPicker({
       mapRef.current = null;
       markerRef.current = null;
     };
-  }, []);
+  }, [pickCoordinates]);
 
   useEffect(() => {
     const marker = markerRef.current;
@@ -108,8 +126,8 @@ export default function ChargerLocationPicker({
   }, [latitude, longitude]);
 
   const useLocationButton = (
-    <button type="button" className="secondary-button shrink-0 py-2 text-xs" onClick={useCurrentLocation} disabled={locating}>
-      <LocateFixed size={14} />{locating ? "Locating..." : "Use My Current GPS Location"}
+    <button type="button" className="secondary-button shrink-0 py-2 text-xs" onClick={requestCurrentLocation} disabled={locating}>
+      <LocateFixed size={14} />{locating ? "Locating..." : "Use My Current Location"}
     </button>
   );
 

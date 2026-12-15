@@ -166,6 +166,10 @@ export default function ChargerMap({
   const userMarkerRef = useRef<mapboxgl.Marker | null>(null);
   const routeRequestRef = useRef(0);
   const readyRef = useRef(false);
+  const hasFittedInitialViewRef = useRef(false);
+  const hasFittedChargersRef = useRef(false);
+  const lastFitUserLocationRef = useRef<Coordinates | null>(null);
+  const lastFitAreaRef = useRef({ city: "", zone: "" });
   const [mapReady, setMapReady] = useState(false);
   const [mapError, setMapError] = useState(
     !MAPBOX_TOKEN ? missingTokenMessage
@@ -228,6 +232,19 @@ export default function ChargerMap({
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady) return;
+    const previousLocation = lastFitUserLocationRef.current;
+    const locationChanged = userLocation
+      ? !previousLocation || userLocation[0] !== previousLocation[0] || userLocation[1] !== previousLocation[1]
+      : previousLocation !== null;
+    const areaChanged = city !== lastFitAreaRef.current.city || zone !== lastFitAreaRef.current.zone;
+    if (
+      rangeKm !== null
+      && hasFittedInitialViewRef.current
+      && !locationChanged
+      && !areaChanged
+      && (hasFittedChargersRef.current || chargers.length === 0)
+    ) return;
+
     const positions = chargers
       .map((charger) => displayCoordinates.get(charger.id))
       .filter((position): position is [number, number] => Boolean(position));
@@ -238,6 +255,10 @@ export default function ChargerMap({
         new mapboxgl.LngLatBounds(positions[0], positions[0])
       );
       map.fitBounds(bounds, { padding: 64, maxZoom: 13, duration: 1000 });
+      hasFittedInitialViewRef.current = true;
+      if (chargers.length > 0) hasFittedChargersRef.current = true;
+      lastFitUserLocationRef.current = userLocation;
+      lastFitAreaRef.current = { city, zone };
       return;
     }
     const center = zoneCoordinates(city, zone) ?? cityCoordinates(city);
@@ -246,7 +267,8 @@ export default function ChargerMap({
     } else {
       map.flyTo({ center: [PAKISTAN_CENTER[0], PAKISTAN_CENTER[1]], zoom: 5, duration: 1200 });
     }
-  }, [chargers, city, zone, mapReady, userLocation, displayCoordinates]);
+    lastFitAreaRef.current = { city, zone };
+  }, [chargers, city, zone, mapReady, userLocation, rangeKm, displayCoordinates]);
 
   useEffect(() => {
     const map = mapRef.current;

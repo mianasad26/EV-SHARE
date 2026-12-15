@@ -91,6 +91,22 @@ export default function CustomerDashboardView({ user }: { user: User }) {
       : 0);
   }, [chargers, city, connector, keyword, maxPrice, maxDistance, driverLocation, rangeKm]);
 
+  const hasChargersBeyondRangeOrRate = useMemo(() => {
+    const selectedCityCenter = cityCoordinates(city);
+    return chargers.some((charger) => {
+      const matchesConnector = !connector || charger.connector_type === connector;
+      const matchesKeyword = !keyword || `${charger.title} ${charger.city} ${charger.zone}`.toLowerCase().includes(keyword.toLowerCase());
+      const matchesCityDistance = !city || !selectedCityCenter
+        || distanceKm(selectedCityCenter, [charger.latitude, charger.longitude]) <= maxDistance;
+      return matchesConnector && matchesKeyword && matchesCityDistance;
+    });
+  }, [chargers, city, connector, keyword, maxDistance]);
+  const showRangeRateReset = !loading
+    && filteredChargers.length === 0
+    && chargers.length > 0
+    && hasChargersBeyondRangeOrRate
+    && (rangeKm !== null || maxPrice < 200);
+
   function navigate(nextTab: DashboardTab) {
     setTab(nextTab);
     setNotice("");
@@ -119,6 +135,12 @@ export default function CustomerDashboardView({ user }: { user: User }) {
       },
       { enableHighAccuracy: true, timeout: 12_000, maximumAge: 60_000 }
     );
+  }
+
+  function resetRangeAndRateFilters() {
+    setRangeKm(null);
+    setRangeInput("15");
+    setMaxPrice(200);
   }
 
   const navigateToCharger = useCallback((charger: Charger) => {
@@ -300,6 +322,12 @@ export default function CustomerDashboardView({ user }: { user: User }) {
                 {rangeKm !== null && !driverLocation && <p className="text-[11px] text-amber-300">Locate Me to filter chargers by EV range.</p>}
               </div>
             </div>
+            {showRangeRateReset && (
+              <div role="status" className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-400/25 bg-amber-400/[0.06] p-4">
+                <p className="text-sm leading-6 text-amber-100">No chargers within your current range/rate filter ({chargers.length} total chargers available) — Reset Filters</p>
+                <button type="button" className="secondary-button shrink-0 border-amber-300/30 text-amber-100 hover:border-amber-200/60" onClick={resetRangeAndRateFilters}>Reset Filters</button>
+              </div>
+            )}
             <div className="mb-3 flex items-center justify-between"><p className="text-sm text-[#AAB6AE]"><span className="font-semibold text-white">{filteredChargers.length}</span> chargers {city ? `in ${city}` : "across Pakistan"}</p><p className="text-[11px] text-[#839087]">Pins show approximate zones · 450 m privacy radius</p></div>
             <ChargerMap
               chargers={filteredChargers}
@@ -315,7 +343,7 @@ export default function CustomerDashboardView({ user }: { user: User }) {
             {loading
               ? <div className="mt-7"><DashboardDataSkeletons count={3} /></div>
               : <div className="mt-7 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">{filteredChargers.map((charger) => <ChargerCard key={charger.id} charger={charger} onBook={setSelectedCharger} onNavigate={navigateToCharger} onFocusOnMap={focusChargerOnMap} distanceKm={driverLocation ? drivingDistanceKm(driverLocation, [charger.latitude, charger.longitude]) : undefined} />)}</div>}
-            {!loading && !filteredChargers.length && <EmptyState title="No chargers match these filters" text="Try clearing the zone or selecting another city." />}
+            {!loading && !filteredChargers.length && !showRangeRateReset && <EmptyState title="No chargers match these filters" text="Try clearing the zone or selecting another city." />}
           </section>
         )}
 

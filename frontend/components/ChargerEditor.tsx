@@ -26,6 +26,7 @@ export default function ChargerEditor({
   const [zone, setZone] = useState(initialZone);
   const [latitude, setLatitude] = useState(charger?.latitude ?? initialCoordinates[0]);
   const [longitude, setLongitude] = useState(charger?.longitude ?? initialCoordinates[1]);
+  const [pinStatus, setPinStatus] = useState<"gps" | "manual">("manual");
   const [step, setStep] = useState(1);
   const [photos, setPhotos] = useState<string[]>([]);
   const [photoError, setPhotoError] = useState("");
@@ -44,6 +45,7 @@ export default function ChargerEditor({
     setZone(nextZone);
     setLatitude(center[0]);
     setLongitude(center[1]);
+    setPinStatus("manual");
   }
 
   function chooseZone(nextZone: string) {
@@ -52,6 +54,7 @@ export default function ChargerEditor({
     if (coordinates) {
       setLatitude(coordinates[0]);
       setLongitude(coordinates[1]);
+      setPinStatus("manual");
     }
   }
 
@@ -192,17 +195,24 @@ export default function ChargerEditor({
             <ChargerLocationPicker
               latitude={latitude}
               longitude={longitude}
-              onChange={(nextLatitude, nextLongitude) => {
+              autoLocate={isNewCharger}
+              onChange={(nextLatitude, nextLongitude, source) => {
                 setLatitude(nextLatitude);
                 setLongitude(nextLongitude);
+                setPinStatus(source);
               }}
             />
-            <p className="inline-flex items-center gap-2 rounded-lg border border-lime/20 bg-lime/[0.06] px-3 py-2 font-mono text-[11px] text-lime" aria-live="polite">
-              <MapPin size={13} /> Selected pin: {latitude.toFixed(5)}, {longitude.toFixed(5)}
-            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              <p className={`inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-[11px] ${pinStatus === "gps" ? "border-sky-400/25 bg-sky-400/[0.06] text-sky-300" : "border-lime/20 bg-lime/[0.06] text-lime"}`} aria-live="polite">
+                <MapPin size={13} />{pinStatus === "gps" ? "GPS location pinned" : "Tap map or drag pin to adjust"}
+              </p>
+              <p className="inline-flex items-center gap-2 rounded-lg border border-lime/20 bg-lime/[0.06] px-3 py-2 font-mono text-[11px] text-lime" aria-live="polite">
+                <MapPin size={13} /> Selected pin: {latitude.toFixed(5)}, {longitude.toFixed(5)}
+              </p>
+            </div>
           </div>
-          <Field label="Map latitude (approximate)" name="latitude" type="number" value={latitude} step="any" min={23.5} max={37.5} onChange={(value) => setLatitude(Number(value))} required />
-          <Field label="Map longitude (approximate)" name="longitude" type="number" value={longitude} step="any" min={60} max={78} onChange={(value) => setLongitude(Number(value))} required />
+          <Field label="Map latitude (approximate)" name="latitude" type="number" value={latitude} step="any" min={23.5} max={37.5} onChange={(value) => { setLatitude(Number(value)); setPinStatus("manual"); }} required />
+          <Field label="Map longitude (approximate)" name="longitude" type="number" value={longitude} step="any" min={60} max={78} onChange={(value) => { setLongitude(Number(value)); setPinStatus("manual"); }} required />
           <Field label="Private street address" name="exact_address" defaultValue={charger?.exact_address} placeholder="Shared only after acceptance" required />
           <label className="block space-y-2 text-xs font-medium text-[#A8B4AC] md:col-span-2">Private arrival instructions
             <textarea className="field min-h-20 resize-y" name="arrival_instructions" defaultValue={charger?.arrival_instructions} placeholder="Gate, parking, or arrival details shared after acceptance" required />
