@@ -41,6 +41,9 @@ export const metadata: Metadata = {
       }
     ]
   },
+  verification: {
+    google: "CGC0EZn395tUeWQpUDX_2ZLLFrDmR-c92J44hgqxRts"
+  },
   manifest: "/manifest.json"
 };
 
