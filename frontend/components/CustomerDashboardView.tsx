@@ -13,7 +13,7 @@ import LocationFilters from "@/components/LocationFilters";
 import { DashboardTab } from "@/components/Sidebar";
 import { useBookingNotifications } from "@/lib/bookingNotifications";
 import { api, Booking, Charger, clearSession, User } from "@/lib/api";
-import { Coordinates, distanceKm } from "@/lib/geo";
+import { Coordinates, distanceKm, drivingDistanceKm } from "@/lib/geo";
 import { cityCoordinates } from "@/lib/locations";
 
 const ChargerMap = dynamic(() => import("@/components/ChargerMap"), {
@@ -36,6 +36,7 @@ export default function CustomerDashboardView({ user }: { user: User }) {
   const [driverLocation, setDriverLocation] = useState<Coordinates | null>(null);
   const [locationStatus, setLocationStatus] = useState<"idle" | "loading" | "ready" | "denied" | "error">("idle");
   const [rangeKm, setRangeKm] = useState<number | null>(null);
+  const [rangeInput, setRangeInput] = useState("15");
   const [navigationTarget, setNavigationTarget] = useState<Charger | null>(null);
   const [loading, setLoading] = useState(true);
   const [loggingOut, setLoggingOut] = useState(false);
@@ -81,10 +82,10 @@ export default function CustomerDashboardView({ user }: { user: User }) {
       const matchesCityDistance = !city || !selectedCityCenter
         || distanceKm(selectedCityCenter, [charger.latitude, charger.longitude]) <= maxDistance;
       const matchesRange = !driverLocation || rangeKm === null
-        || distanceKm(driverLocation, [charger.latitude, charger.longitude]) <= rangeKm;
+        || drivingDistanceKm(driverLocation, [charger.latitude, charger.longitude]) <= rangeKm;
       return matchesConnector && matchesKeyword && matchesPrice && matchesCityDistance && matchesRange;
     }).sort((left, right) => driverLocation
-      ? distanceKm(driverLocation, [left.latitude, left.longitude]) - distanceKm(driverLocation, [right.latitude, right.longitude])
+      ? drivingDistanceKm(driverLocation, [left.latitude, left.longitude]) - drivingDistanceKm(driverLocation, [right.latitude, right.longitude])
       : 0);
   }, [chargers, city, connector, keyword, maxPrice, maxDistance, driverLocation, rangeKm]);
 
@@ -210,7 +211,7 @@ export default function CustomerDashboardView({ user }: { user: User }) {
               {loading
                 ? <DashboardDataSkeletons count={3} />
                 : filteredChargers.length
-                  ? <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{filteredChargers.slice(0, 3).map((charger) => <ChargerCard key={charger.id} charger={charger} onBook={setSelectedCharger} onNavigate={navigateToCharger} distanceKm={driverLocation ? distanceKm(driverLocation, [charger.latitude, charger.longitude]) : undefined} />)}</div>
+                  ? <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{filteredChargers.slice(0, 3).map((charger) => <ChargerCard key={charger.id} charger={charger} onBook={setSelectedCharger} onNavigate={navigateToCharger} distanceKm={driverLocation ? drivingDistanceKm(driverLocation, [charger.latitude, charger.longitude]) : undefined} />)}</div>
                   : <EmptyState title="No chargers match these filters" text="Select another city or adjust your search." />}
             </section>
             {(loading || upcoming.length > 0) && <section><h2 className="mb-4 text-lg font-bold">Upcoming requests</h2>{loading ? <DashboardDataSkeletons count={2} className="grid gap-3" /> : <div className="space-y-3">{upcoming.slice(0, 2).map((booking) => <BookingCard key={booking.id} booking={booking} host={false} busy={false} onOpen={() => setSelectedBooking(booking)} onUpdate={(status) => updateBooking(booking, status)} />)}</div>}</section>}
@@ -231,13 +232,62 @@ export default function CustomerDashboardView({ user }: { user: User }) {
                   <LocateFixed size={15} />{locationStatus === "loading" ? "Locating…" : locationStatus === "ready" ? "Update Location" : "Locate Me"}
                 </button>
                 {locationStatus === "ready" && <p className="text-[11px] text-sky-300">GPS active · distances shown from your location</p>}
-                <label className="block text-xs font-medium text-[#AAB6AE]">EV Max Range
-                  <select className="field mt-2 py-2.5" value={rangeKm === null ? "all" : "limited"} onChange={(event) => setRangeKm(event.target.value === "all" ? null : 50)}>
+                <div className="block text-xs font-medium text-[#AAB6AE]">
+                  <span>EV Max Range</span>
+                  <select className="field mt-2 py-2.5" aria-label="EV Max Range" value={rangeKm === null ? "all" : "limited"} onChange={(event) => {
+                    if (event.target.value === "all") {
+                      setRangeKm(null);
+                    } else {
+                      setRangeKm(15);
+                      setRangeInput("15");
+                    }
+                  }}>
                     <option value="all">All Distances</option>
                     <option value="limited">Set range limit</option>
                   </select>
-                  {rangeKm !== null && <span className="mt-2 block">{rangeKm} km max<input className="mt-2 block w-full accent-lime" type="range" min="5" max="150" step="5" value={rangeKm} onChange={(event) => setRangeKm(Number(event.target.value))} /></span>}
-                </label>
+                  {rangeKm !== null && (
+                    <div className="mt-2">
+                      <div className="flex items-center justify-between gap-3">
+                        <span className="text-lime">{rangeKm} km max</span>
+                        <label className="inline-flex items-center gap-2 text-[#AAB6AE]">
+                          <span className="sr-only">Enter maximum EV driving range in kilometers</span>
+                          <input
+                            className="w-20 rounded-lg border border-line bg-[#0B100E] px-2 py-1 text-right text-xs text-white outline-none focus:border-lime"
+                            type="number"
+                            min={1}
+                            max={150}
+                            aria-label="EV Max Range in kilometers"
+                            value={rangeInput}
+                            onChange={(event) => {
+                              const value = event.target.value;
+                              setRangeInput(value);
+                              if (value !== "" && Number.isFinite(Number(value))) {
+                                const nextRange = Math.max(1, Math.min(150, Number(value)));
+                                setRangeKm(nextRange);
+                                if (Number(value) !== nextRange) setRangeInput(String(nextRange));
+                              }
+                            }}
+                          />
+                          km
+                        </label>
+                      </div>
+                      <input
+                        className="mt-2 block w-full accent-lime"
+                        type="range"
+                        min={1}
+                        max={150}
+                        step={1}
+                        aria-label="EV Max Range slider"
+                        value={rangeKm}
+                        onChange={(event) => {
+                          const nextRange = Number(event.target.value);
+                          setRangeKm(nextRange);
+                          setRangeInput(String(nextRange));
+                        }}
+                      />
+                    </div>
+                  )}
+                </div>
                 {rangeKm !== null && !driverLocation && <p className="text-[11px] text-amber-300">Locate Me to filter chargers by EV range.</p>}
               </div>
             </div>
@@ -254,7 +304,7 @@ export default function CustomerDashboardView({ user }: { user: User }) {
             />
             {loading
               ? <div className="mt-7"><DashboardDataSkeletons count={3} /></div>
-              : <div className="mt-7 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">{filteredChargers.map((charger) => <ChargerCard key={charger.id} charger={charger} onBook={setSelectedCharger} onNavigate={navigateToCharger} distanceKm={driverLocation ? distanceKm(driverLocation, [charger.latitude, charger.longitude]) : undefined} />)}</div>}
+              : <div className="mt-7 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">{filteredChargers.map((charger) => <ChargerCard key={charger.id} charger={charger} onBook={setSelectedCharger} onNavigate={navigateToCharger} distanceKm={driverLocation ? drivingDistanceKm(driverLocation, [charger.latitude, charger.longitude]) : undefined} />)}</div>}
             {!loading && !filteredChargers.length && <EmptyState title="No chargers match these filters" text="Try clearing the zone or selecting another city." />}
           </section>
         )}

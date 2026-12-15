@@ -8,3 +8,7 @@ export function distanceKm(from: Coordinates, to: Coordinates): number {
     + Math.cos(radians(from[0])) * Math.cos(radians(to[0])) * Math.sin(deltaLongitude / 2) ** 2;
   return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
+
+export function drivingDistanceKm(from: Coordinates, to: Coordinates): number {
+  return distanceKm(from, to) * 1.35;
+}

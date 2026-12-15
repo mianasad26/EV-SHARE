@@ -6,7 +6,7 @@ import type { Feature, FeatureCollection, LineString, Polygon } from "geojson";
 import { useEffect, useRef, useState } from "react";
 import { cityCoordinates, zoneCoordinates } from "@/lib/locations";
 import { Charger } from "@/lib/api";
-import { Coordinates, distanceKm } from "@/lib/geo";
+import { Coordinates, drivingDistanceKm } from "@/lib/geo";
 
 const PAKISTAN_CENTER: [number, number] = [69.3451, 30.3753];
 const MAPBOX_TOKEN = process.env.NEXT_PUBLIC_MAPBOX_TOKEN;
@@ -92,7 +92,7 @@ function MapFallback({
             <div key={charger.id} className="rounded-xl border border-line bg-[#0D120F] p-3">
               <button onClick={() => onBook(charger)} className="w-full text-left hover:text-lime">
                 <span className="block truncate text-sm font-semibold">{charger.title}</span>
-                <span className="mt-1 block text-xs text-[#8F9C94]">{charger.zone}, {charger.city} · PKR {charger.price_per_kwh}/kWh{userLocation && ` · ${distanceKm(userLocation, [charger.latitude, charger.longitude]).toFixed(1)} km away`}</span>
+                <span className="mt-1 block text-xs text-[#8F9C94]">{charger.zone}, {charger.city} · PKR {charger.price_per_kwh}/kWh{userLocation && ` · ${drivingDistanceKm(userLocation, [charger.latitude, charger.longitude]).toFixed(1)} km away`}</span>
               </button>
               <button onClick={() => onNavigate(charger)} className="secondary-button mt-2 w-full justify-center py-2 text-xs"><Navigation size={13} />Navigate</button>
             </div>
@@ -253,7 +253,7 @@ export default function ChargerMap({
       if (userLocation) {
         const distance = document.createElement("p");
         distance.className = "evshare-map-popup-distance";
-        distance.textContent = `${distanceKm(userLocation, [charger.latitude, charger.longitude]).toFixed(1)} km away`;
+        distance.textContent = `${drivingDistanceKm(userLocation, [charger.latitude, charger.longitude]).toFixed(1)} km away`;
         popupContent.append(distance);
       }
       const bookingButton = document.createElement("button");
@@ -303,7 +303,7 @@ export default function ChargerMap({
     if (!map || !mapReady) return;
     const feature: FeatureCollection<Polygon> = {
       type: "FeatureCollection",
-      features: userLocation && rangeKm !== null ? [rangeCircle(userLocation, rangeKm)] : []
+      features: userLocation && rangeKm !== null ? [rangeCircle(userLocation, rangeKm * 0.72)] : []
     };
     if (!map.getSource("ev-range")) {
       map.addSource("ev-range", { type: "geojson", data: feature });
@@ -380,7 +380,7 @@ export default function ChargerMap({
     <div className="panel relative h-[380px] overflow-hidden p-1.5 sm:h-[520px]">
       {!mapReady && <div className="absolute inset-0 z-10 flex items-center justify-center bg-panel text-sm text-[#8C9991]">Loading Pakistan map…</div>}
       <div ref={containerRef} className="h-full w-full rounded-xl" aria-label="Map of approximate EV charger locations across Pakistan" />
-      {mapReady && <div className="pointer-events-none absolute bottom-4 left-4 z-10 flex items-center gap-2 rounded-lg border border-line bg-[#0B0F0E]/90 px-3 py-2 text-[11px] text-[#C2CCC5]"><MapPin size={13} className={userLocation ? "text-sky-400" : "text-lime"} />{userLocation ? "Blue pin: you are here" : "Approximate charger locations"} · 450 m privacy radius{rangeKm !== null && ` · ${rangeKm} km EV range`}</div>}
+      {mapReady && <div className="pointer-events-none absolute bottom-4 left-4 z-10 flex items-center gap-2 rounded-lg border border-line bg-[#0B0F0E]/90 px-3 py-2 text-[11px] text-[#C2CCC5]"><MapPin size={13} className={userLocation ? "text-sky-400" : "text-lime"} />{userLocation ? "Blue pin: you are here" : "Approximate charger locations"} · 450 m privacy radius{rangeKm !== null && ` · ~${rangeKm} km driving reach`}</div>}
     </div>
   );
 }
