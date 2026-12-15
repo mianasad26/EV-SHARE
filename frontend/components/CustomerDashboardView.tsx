@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BatteryCharging, CalendarDays, CheckCircle2, Clock3, LocateFixed, Search, X } from "lucide-react";
 import BookingCard from "@/components/BookingCard";
 import BookingModal from "@/components/BookingModal";
@@ -38,6 +38,8 @@ export default function CustomerDashboardView({ user }: { user: User }) {
   const [rangeKm, setRangeKm] = useState<number | null>(null);
   const [rangeInput, setRangeInput] = useState("15");
   const [navigationTarget, setNavigationTarget] = useState<Charger | null>(null);
+  const [mapFocusRequest, setMapFocusRequest] = useState<{ chargerId: number; sequence: number } | null>(null);
+  const mapFocusSequence = useRef(0);
   const [loading, setLoading] = useState(true);
   const [loggingOut, setLoggingOut] = useState(false);
   const [busyId, setBusyId] = useState<number | null>(null);
@@ -135,6 +137,13 @@ export default function CustomerDashboardView({ user }: { user: User }) {
     window.open(`https://www.google.com/maps/dir/?${directions.toString()}`, "_blank", "noopener,noreferrer");
   }, [driverLocation]);
 
+  const focusChargerOnMap = useCallback((charger: Charger) => {
+    mapFocusSequence.current += 1;
+    setMapFocusRequest({ chargerId: charger.id, sequence: mapFocusSequence.current });
+    setNavigationTarget(null);
+    setTab("Find Chargers");
+  }, []);
+
   function logout() {
     setLoggingOut(true);
     clearSession();
@@ -211,7 +220,7 @@ export default function CustomerDashboardView({ user }: { user: User }) {
               {loading
                 ? <DashboardDataSkeletons count={3} />
                 : filteredChargers.length
-                  ? <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{filteredChargers.slice(0, 3).map((charger) => <ChargerCard key={charger.id} charger={charger} onBook={setSelectedCharger} onNavigate={navigateToCharger} distanceKm={driverLocation ? drivingDistanceKm(driverLocation, [charger.latitude, charger.longitude]) : undefined} />)}</div>
+                  ? <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{filteredChargers.slice(0, 3).map((charger) => <ChargerCard key={charger.id} charger={charger} onBook={setSelectedCharger} onNavigate={navigateToCharger} onFocusOnMap={focusChargerOnMap} distanceKm={driverLocation ? drivingDistanceKm(driverLocation, [charger.latitude, charger.longitude]) : undefined} />)}</div>
                   : <EmptyState title="No chargers match these filters" text="Select another city or adjust your search." />}
             </section>
             {(loading || upcoming.length > 0) && <section><h2 className="mb-4 text-lg font-bold">Upcoming requests</h2>{loading ? <DashboardDataSkeletons count={2} className="grid gap-3" /> : <div className="space-y-3">{upcoming.slice(0, 2).map((booking) => <BookingCard key={booking.id} booking={booking} host={false} busy={false} onOpen={() => setSelectedBooking(booking)} onUpdate={(status) => updateBooking(booking, status)} />)}</div>}</section>}
@@ -301,10 +310,11 @@ export default function CustomerDashboardView({ user }: { user: User }) {
               userLocation={driverLocation}
               rangeKm={driverLocation ? rangeKm : null}
               navigationTarget={navigationTarget}
+              focusRequest={mapFocusRequest}
             />
             {loading
               ? <div className="mt-7"><DashboardDataSkeletons count={3} /></div>
-              : <div className="mt-7 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">{filteredChargers.map((charger) => <ChargerCard key={charger.id} charger={charger} onBook={setSelectedCharger} onNavigate={navigateToCharger} distanceKm={driverLocation ? drivingDistanceKm(driverLocation, [charger.latitude, charger.longitude]) : undefined} />)}</div>}
+              : <div className="mt-7 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">{filteredChargers.map((charger) => <ChargerCard key={charger.id} charger={charger} onBook={setSelectedCharger} onNavigate={navigateToCharger} onFocusOnMap={focusChargerOnMap} distanceKm={driverLocation ? drivingDistanceKm(driverLocation, [charger.latitude, charger.longitude]) : undefined} />)}</div>}
             {!loading && !filteredChargers.length && <EmptyState title="No chargers match these filters" text="Try clearing the zone or selecting another city." />}
           </section>
         )}

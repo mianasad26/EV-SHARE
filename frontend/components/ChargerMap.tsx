@@ -3,7 +3,7 @@
 import mapboxgl from "mapbox-gl";
 import { AlertTriangle, MapPin, Navigation } from "lucide-react";
 import type { Feature, FeatureCollection, LineString, Polygon } from "geojson";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { cityCoordinates, zoneCoordinates } from "@/lib/locations";
 import { Charger } from "@/lib/api";
 import { Coordinates, drivingDistanceKm } from "@/lib/geo";
@@ -66,6 +66,41 @@ function rangeCircle(center: Coordinates, radiusKm: number): Feature<Polygon> {
   };
 }
 
+function spreadNearbyChargers(chargers: Charger[]): Map<number, [number, number]> {
+  const groups: Charger[][] = [];
+  chargers.forEach((charger) => {
+    const group = groups.find(([first]) =>
+      Math.abs(first.latitude - charger.latitude) <= 0.0005
+      && Math.abs(first.longitude - charger.longitude) <= 0.0005
+    );
+    if (group) group.push(charger);
+    else groups.push([charger]);
+  });
+
+  const coordinates = new Map<number, [number, number]>();
+  groups.forEach((group) => {
+    const centerLatitude = group.reduce((sum, charger) => sum + charger.latitude, 0) / group.length;
+    const centerLongitude = group.reduce((sum, charger) => sum + charger.longitude, 0) / group.length;
+    group.forEach((charger, index) => {
+      if (group.length === 1) {
+        coordinates.set(charger.id, [charger.longitude, charger.latitude]);
+        return;
+      }
+
+      const angle = index * Math.PI * (3 - Math.sqrt(5));
+      const radiusMeters = Math.min(120, 60 + index * 12);
+      const eastMeters = Math.cos(angle) * radiusMeters;
+      const northMeters = Math.sin(angle) * radiusMeters;
+      const longitudeScale = 111_320 * Math.cos(centerLatitude * Math.PI / 180);
+      coordinates.set(charger.id, [
+        centerLongitude + eastMeters / longitudeScale,
+        centerLatitude + northMeters / 111_320
+      ]);
+    });
+  });
+  return coordinates;
+}
+
 function MapFallback({
   chargers,
   onBook,
@@ -111,6 +146,7 @@ export default function ChargerMap({
   userLocation = null,
   rangeKm = null,
   navigationTarget = null,
+  focusRequest = null,
   onNavigate
 }: {
   chargers: Charger[];
@@ -120,11 +156,13 @@ export default function ChargerMap({
   userLocation?: Coordinates | null;
   rangeKm?: number | null;
   navigationTarget?: Charger | null;
+  focusRequest?: { chargerId: number; sequence: number } | null;
   onNavigate: (charger: Charger) => void;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<mapboxgl.Map | null>(null);
   const markersRef = useRef<mapboxgl.Marker[]>([]);
+  const markerByChargerIdRef = useRef<Map<number, mapboxgl.Marker>>(new Map());
   const userMarkerRef = useRef<mapboxgl.Marker | null>(null);
   const routeRequestRef = useRef(0);
   const readyRef = useRef(false);
@@ -134,8 +172,10 @@ export default function ChargerMap({
       : typeof window !== "undefined" && !mapboxgl.supported() ? unsupportedBrowserMessage
         : ""
   );
+  const displayCoordinates = useMemo(() => spreadNearbyChargers(chargers), [chargers]);
 
   useEffect(() => {
+    const markerByChargerId = markerByChargerIdRef.current;
     const container = containerRef.current;
     if (!container) return;
     if (!MAPBOX_TOKEN || !mapboxgl.supported()) return;
@@ -176,6 +216,7 @@ export default function ChargerMap({
       window.clearTimeout(loadTimeout);
       markersRef.current.forEach((marker) => marker.remove());
       markersRef.current = [];
+      markerByChargerId.clear();
       userMarkerRef.current?.remove();
       userMarkerRef.current = null;
       map.remove();
@@ -187,16 +228,15 @@ export default function ChargerMap({
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady) return;
-    if (userLocation) {
-      if (chargers.length === 0) {
-        map.flyTo({ center: [userLocation[1], userLocation[0]], zoom: 14, duration: 1000 });
-        return;
-      }
-      const bounds = new mapboxgl.LngLatBounds(
-        [userLocation[1], userLocation[0]],
-        [userLocation[1], userLocation[0]]
+    const positions = chargers
+      .map((charger) => displayCoordinates.get(charger.id))
+      .filter((position): position is [number, number] => Boolean(position));
+    if (userLocation) positions.push([userLocation[1], userLocation[0]]);
+    if (positions.length > 0) {
+      const bounds = positions.reduce(
+        (value, position) => value.extend(position),
+        new mapboxgl.LngLatBounds(positions[0], positions[0])
       );
-      chargers.slice(0, 10).forEach((charger) => bounds.extend([charger.longitude, charger.latitude]));
       map.fitBounds(bounds, { padding: 64, maxZoom: 13, duration: 1000 });
       return;
     }
@@ -206,7 +246,7 @@ export default function ChargerMap({
     } else {
       map.flyTo({ center: [PAKISTAN_CENTER[0], PAKISTAN_CENTER[1]], zoom: 5, duration: 1200 });
     }
-  }, [chargers, city, zone, mapReady, userLocation]);
+  }, [chargers, city, zone, mapReady, userLocation, displayCoordinates]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -235,6 +275,7 @@ export default function ChargerMap({
     }
 
     markersRef.current.forEach((marker) => marker.remove());
+    markerByChargerIdRef.current.clear();
     markersRef.current = chargers.map((charger) => {
       const element = document.createElement("button");
       element.type = "button";
@@ -270,12 +311,25 @@ export default function ChargerMap({
 
       const popup = new mapboxgl.Popup({ offset: 18, closeButton: true, maxWidth: "280px", className: "evshare-map-popup-shell" })
         .setDOMContent(popupContent);
-      return new mapboxgl.Marker({ element, anchor: "bottom" })
-        .setLngLat([charger.longitude, charger.latitude])
+      const marker = new mapboxgl.Marker({ element, anchor: "bottom" })
+        .setLngLat(displayCoordinates.get(charger.id) ?? [charger.longitude, charger.latitude])
         .setPopup(popup)
         .addTo(map);
+      markerByChargerIdRef.current.set(charger.id, marker);
+      return marker;
     });
-  }, [chargers, mapReady, onBook, onNavigate, userLocation]);
+  }, [chargers, displayCoordinates, mapReady, onBook, onNavigate, userLocation]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady || !focusRequest) return;
+    const marker = markerByChargerIdRef.current.get(focusRequest.chargerId);
+    if (!marker) return;
+    const position = marker.getLngLat();
+    containerRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+    map.flyTo({ center: [position.lng, position.lat], zoom: Math.max(map.getZoom(), 14), duration: 900 });
+    if (marker.getPopup() && !marker.getPopup()?.isOpen()) marker.togglePopup();
+  }, [focusRequest, mapReady]);
 
   useEffect(() => {
     const map = mapRef.current;

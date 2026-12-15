@@ -1,8 +1,8 @@
 "use client";
 
 import mapboxgl from "mapbox-gl";
-import { MapPin } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { LocateFixed, MapPin } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 
 const MAPBOX_TOKEN = process.env.NEXT_PUBLIC_MAPBOX_TOKEN;
 
@@ -20,10 +20,45 @@ export default function ChargerLocationPicker({
   const markerRef = useRef<mapboxgl.Marker | null>(null);
   const onChangeRef = useRef(onChange);
   const initialLocationRef = useRef<[number, number]>([latitude, longitude]);
+  const [locating, setLocating] = useState(false);
+  const [locationError, setLocationError] = useState("");
 
   useEffect(() => {
     onChangeRef.current = onChange;
   }, [onChange]);
+
+  function pickCoordinates(nextLatitude: number, nextLongitude: number, flyTo = false) {
+    markerRef.current?.setLngLat([nextLongitude, nextLatitude]);
+    if (flyTo) mapRef.current?.flyTo({ center: [nextLongitude, nextLatitude], zoom: 15, duration: 700 });
+    onChangeRef.current(nextLatitude, nextLongitude);
+  }
+
+  function useCurrentLocation() {
+    setLocationError("");
+    if (!navigator.geolocation) {
+      setLocationError("Location is not supported by this browser. You can still pin the map manually.");
+      return;
+    }
+
+    setLocating(true);
+    navigator.geolocation.getCurrentPosition(
+      ({ coords }) => {
+        setLocating(false);
+        if (coords.latitude < 23.5 || coords.latitude > 37.5 || coords.longitude < 60 || coords.longitude > 78) {
+          setLocationError("Your current location is outside Pakistan. Choose the charger location on the map.");
+          return;
+        }
+        pickCoordinates(coords.latitude, coords.longitude, true);
+      },
+      (error) => {
+        setLocating(false);
+        setLocationError(error.code === error.PERMISSION_DENIED
+          ? "Location permission was denied. Allow access in your browser settings or pin the map manually."
+          : "We couldn't determine your location. Check device location settings and try again.");
+      },
+      { enableHighAccuracy: true, timeout: 12_000, maximumAge: 60_000 }
+    );
+  }
 
   useEffect(() => {
     const container = containerRef.current;
@@ -46,15 +81,13 @@ export default function ChargerLocationPicker({
     mapRef.current = map;
     markerRef.current = marker;
 
-    const pickCoordinates = (nextLongitude: number, nextLatitude: number) => {
-      marker.setLngLat([nextLongitude, nextLatitude]);
-      onChangeRef.current(nextLatitude, nextLongitude);
-    };
-    map.on("click", (event) => pickCoordinates(event.lngLat.lng, event.lngLat.lat));
-    marker.on("dragend", () => {
+    map.on("click", (event) => pickCoordinates(event.lngLat.lat, event.lngLat.lng));
+    const syncDraggedCoordinates = () => {
       const position = marker.getLngLat();
       onChangeRef.current(position.lat, position.lng);
-    });
+    };
+    marker.on("drag", syncDraggedCoordinates);
+    marker.on("dragend", syncDraggedCoordinates);
 
     return () => {
       map.remove();
@@ -67,22 +100,39 @@ export default function ChargerLocationPicker({
     const marker = markerRef.current;
     const map = mapRef.current;
     if (!marker || !map) return;
-    marker.setLngLat([longitude, latitude]);
-    map.easeTo({ center: [longitude, latitude], duration: 250 });
+    const position = marker.getLngLat();
+    if (Math.abs(position.lat - latitude) > 1e-8 || Math.abs(position.lng - longitude) > 1e-8) {
+      marker.setLngLat([longitude, latitude]);
+      map.easeTo({ center: [longitude, latitude], duration: 250 });
+    }
   }, [latitude, longitude]);
+
+  const useLocationButton = (
+    <button type="button" className="secondary-button shrink-0 py-2 text-xs" onClick={useCurrentLocation} disabled={locating}>
+      <LocateFixed size={14} />{locating ? "Locating..." : "Use My Current GPS Location"}
+    </button>
+  );
 
   if (!MAPBOX_TOKEN || (typeof window !== "undefined" && !mapboxgl.supported())) {
     return (
-      <div className="flex min-h-32 items-center justify-center rounded-xl border border-dashed border-line bg-[#0B100E] p-4 text-center text-xs text-[#8F9C94]">
-        <span><MapPin size={17} className="mx-auto mb-2 text-lime" />Map unavailable. Enter the approximate coordinates below.</span>
+      <div className="space-y-2">
+        <div className="flex min-h-32 items-center justify-center rounded-xl border border-dashed border-line bg-[#0B100E] p-4 text-center text-xs text-[#8F9C94]">
+          <span><MapPin size={17} className="mx-auto mb-2 text-lime" />Map unavailable. Enter coordinates below or use GPS.</span>
+        </div>
+        {useLocationButton}
+        {locationError && <p role="alert" className="text-xs text-amber-300">{locationError}</p>}
       </div>
     );
   }
 
   return (
-    <div>
+    <div className="space-y-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-[11px] text-[#829087]">Search a city or area above, then click the charger’s exact spot or drag the pin.</p>
+        {useLocationButton}
+      </div>
       <div ref={containerRef} className="h-56 overflow-hidden rounded-xl border border-line" aria-label="Select approximate charger location on the map" />
-      <p className="mt-2 text-[11px] text-[#829087]">Click the map or drag the pin to set an approximate charger location.</p>
+      {locationError && <p role="alert" className="text-xs text-amber-300">{locationError}</p>}
     </div>
   );
 }

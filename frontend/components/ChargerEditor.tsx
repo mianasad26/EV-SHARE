@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import { FormEvent, useRef, useState } from "react";
-import { ArrowLeft, ArrowRight, Check, ImagePlus, Plus, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, ImagePlus, MapPin, Plus, X } from "lucide-react";
 import { Charger } from "@/lib/api";
 import { PAKISTANI_CITIES, cityCoordinates, zonesForCity, zoneCoordinates } from "@/lib/locations";
 import ChargerLocationPicker from "@/components/ChargerLocationPicker";
@@ -187,7 +187,8 @@ export default function ChargerEditor({
           <Field label="Rate (PKR / kWh)" name="price_per_kwh" type="number" defaultValue={charger?.price_per_kwh ?? 65} required />
           <Field label="Availability hours" name="availability" defaultValue={charger?.availability || "Daily · 8 AM – 10 PM"} required />
           <div className="space-y-2 text-xs font-medium text-[#A8B4AC] md:col-span-2 xl:col-span-3">
-            <p>Pin location on map</p>
+            <p className="font-semibold">Pin on Map</p>
+            <p className="font-normal text-[#829087]">Use the city and area search above, then click the charger’s spot, drag the pin, or select your GPS location. Confirm the coordinates before publishing.</p>
             <ChargerLocationPicker
               latitude={latitude}
               longitude={longitude}
@@ -196,6 +197,9 @@ export default function ChargerEditor({
                 setLongitude(nextLongitude);
               }}
             />
+            <p className="inline-flex items-center gap-2 rounded-lg border border-lime/20 bg-lime/[0.06] px-3 py-2 font-mono text-[11px] text-lime" aria-live="polite">
+              <MapPin size={13} /> Selected pin: {latitude.toFixed(5)}, {longitude.toFixed(5)}
+            </p>
           </div>
           <Field label="Map latitude (approximate)" name="latitude" type="number" value={latitude} step="any" min={23.5} max={37.5} onChange={(value) => setLatitude(Number(value))} required />
           <Field label="Map longitude (approximate)" name="longitude" type="number" value={longitude} step="any" min={60} max={78} onChange={(value) => setLongitude(Number(value))} required />
