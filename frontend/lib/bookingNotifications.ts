@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, Booking } from "@/lib/api";
+import { api, Booking, isTransientApiFailure } from "@/lib/api";
 
 export type BookingAlert = {
   id: number;
@@ -237,6 +237,7 @@ export function useBookingNotifications({
           setAlert(alerts[0].alert);
         }
       } catch (reason) {
+        if (isTransientApiFailure(reason)) return;
         callbacksRef.current.onError(
           reason instanceof Error ? reason.message : "Could not check for live booking updates."
         );

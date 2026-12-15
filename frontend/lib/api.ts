@@ -14,6 +14,18 @@ export class ApiError extends Error {
   }
 }
 
+export class ApiNetworkError extends Error {
+  constructor() {
+    super("EV Share is temporarily unavailable. Check your connection and try again.");
+    this.name = "ApiNetworkError";
+  }
+}
+
+export function isTransientApiFailure(error: unknown): boolean {
+  return error instanceof ApiNetworkError
+    || (error instanceof ApiError && (error.status === 502 || error.status === 504));
+}
+
 function formatApiErrorDetail(detail: unknown): string | undefined {
   if (typeof detail === "string") return detail;
   if (!Array.isArray(detail)) return undefined;
@@ -95,6 +107,51 @@ export type ChargerUpdatePayload = Omit<ChargerPayload, "photos" | "exact_addres
   Partial<Pick<ChargerPayload, "exact_address" | "arrival_instructions">>;
 
 const API_URL = (process.env.NEXT_PUBLIC_API_URL || "").replace(/\/$/, "");
+const API_RETRY_DELAY_MS = 1_200;
+
+function getApiBaseUrl(): string {
+  if (typeof window === "undefined") return API_URL;
+  const hostname = window.location.hostname.toLowerCase();
+  return hostname === "localhost" || hostname === "127.0.0.1" ? API_URL : "";
+}
+
+function isRetryableFetchError(reason: unknown): boolean {
+  if (reason instanceof TypeError) return true;
+  if (typeof reason !== "object" || reason === null) return false;
+
+  if ("name" in reason && (reason.name === "AbortError" || reason.name === "TimeoutError")) return true;
+  return "message" in reason && typeof reason.message === "string" && /timeout/i.test(reason.message);
+}
+
+function waitForRetry(): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, API_RETRY_DELAY_MS));
+}
+
+async function fetchWithRetry(path: string, init: RequestInit): Promise<Response> {
+  const url = `${getApiBaseUrl()}${path}`;
+  let retried = false;
+
+  while (true) {
+    let response: Response;
+    try {
+      response = await fetch(url, init);
+    } catch (reason) {
+      if (!retried && isRetryableFetchError(reason)) {
+        retried = true;
+        await waitForRetry();
+        continue;
+      }
+      throw new ApiNetworkError();
+    }
+
+    if (!retried && (response.status === 502 || response.status === 504)) {
+      retried = true;
+      await waitForRetry();
+      continue;
+    }
+    return response;
+  }
+}
 
 export function getToken(): string | null {
   return typeof window === "undefined" ? null : localStorage.getItem("evshare_token");
@@ -178,9 +235,9 @@ async function request<T>(
   }
   let response: Response;
   try {
-    response = await fetch(`${API_URL}${path}`, { ...init, headers });
+    response = await fetchWithRetry(path, { ...init, headers });
   } catch {
-    throw new Error("Cannot reach EV Share right now. Check that the API server is running.");
+    throw new ApiNetworkError();
   }
   const data = await response.json().catch(() => null);
   if (!response.ok) {
