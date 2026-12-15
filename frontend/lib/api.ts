@@ -14,6 +14,28 @@ export class ApiError extends Error {
   }
 }
 
+function formatApiErrorDetail(detail: unknown): string | undefined {
+  if (typeof detail === "string") return detail;
+  if (!Array.isArray(detail)) return undefined;
+
+  const issues: unknown[] = detail;
+  const messages = issues.flatMap((issue: unknown) => {
+    if (typeof issue !== "object" || issue === null || !("msg" in issue)) return [];
+    const message = issue.msg;
+    if (typeof message !== "string") return [];
+
+    const location = "loc" in issue && Array.isArray(issue.loc)
+      ? issue.loc.filter((part: unknown): part is string | number => typeof part === "string" || typeof part === "number")
+        .filter((part: string | number) => part !== "body")
+        .map((part: string | number) => String(part))
+        .join(".")
+      : "";
+    return [location ? `${location}: ${message}` : message];
+  });
+
+  return messages.length ? messages.join("; ") : undefined;
+}
+
 export type Charger = {
   id: number;
   title: string;
@@ -164,7 +186,7 @@ async function request<T>(
   if (!response.ok) {
     const detail = data?.detail;
     throw new ApiError(
-      typeof detail === "string" ? detail : `Request failed (${response.status}).`,
+      formatApiErrorDetail(detail) ?? `Request failed (${response.status}).`,
       response.status,
       path
     );

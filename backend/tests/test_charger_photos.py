@@ -33,10 +33,27 @@ class ChargerPhotoTests(unittest.TestCase):
         payload = ChargerCreate(**charger_payload([data_url]))
 
         self.assertEqual(payload.photos, [data_url])
+        payload_two_photos = ChargerCreate(**charger_payload([data_url, data_url]))
+        self.assertEqual(payload_two_photos.photos, [data_url, data_url])
         with self.assertRaises(ValidationError):
             ChargerCreate(**charger_payload([]))
         with self.assertRaises(ValidationError):
+            ChargerCreate(**charger_payload([data_url, data_url, data_url]))
+        with self.assertRaises(ValidationError):
             ChargerCreate(**charger_payload(["data:image/jpeg;base64,not-an-image"]))
+
+    def test_create_accepts_photo_data_urls_near_two_megabytes(self):
+        image = base64.b64encode(b"\xff\xd8\xff" + b"x" * 1_499_900).decode("ascii")
+        data_url = f"data:image/jpeg;base64,{image}"
+
+        self.assertGreater(len(data_url), 350_000)
+        self.assertLessEqual(len(data_url), 2_000_000)
+        payload = ChargerCreate(**charger_payload([data_url]))
+
+        self.assertEqual(payload.photos, [data_url])
+        oversized = f"data:image/jpeg;base64,{'A' * 2_000_000}"
+        with self.assertRaises(ValidationError):
+            ChargerCreate(**charger_payload([oversized]))
 
     def test_public_charger_decodes_stored_photo_json(self):
         photo = "data:image/jpeg;base64,/9j/"

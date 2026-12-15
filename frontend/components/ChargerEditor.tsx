@@ -8,7 +8,7 @@ import { PAKISTANI_CITIES, cityCoordinates, zonesForCity, zoneCoordinates } from
 import ChargerLocationPicker from "@/components/ChargerLocationPicker";
 
 const CONNECTORS = ["Type 2", "CCS2", "GB/T", "Type 1"];
-const MAX_COMPRESSED_PHOTO_BYTES = 240_000;
+const MAX_COMPRESSED_PHOTO_BYTES = 150_000;
 
 export default function ChargerEditor({
   charger,
@@ -56,26 +56,40 @@ export default function ChargerEditor({
     if (!file.type.startsWith("image/")) throw new Error("Choose an image file for charger verification.");
     if (file.size > 20_000_000) throw new Error("Choose a photo smaller than 20 MB.");
     const bitmap = await createImageBitmap(file);
-    const maxDimension = 1440;
+    const maxDimension = 1024;
     const scale = Math.min(1, maxDimension / Math.max(bitmap.width, bitmap.height));
+    let width = Math.max(1, Math.round(bitmap.width * scale));
+    let height = Math.max(1, Math.round(bitmap.height * scale));
     const canvas = document.createElement("canvas");
-    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
     const context = canvas.getContext("2d");
-    if (!context) throw new Error("Your browser could not prepare this photo.");
-    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-    bitmap.close();
-
-    let compressed: Blob | null = null;
-    for (const mimeType of ["image/webp", "image/jpeg"]) {
-      for (const quality of [0.78, 0.66, 0.54, 0.42]) {
-        compressed = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, mimeType, quality));
-        if (compressed?.type === mimeType && compressed.size <= MAX_COMPRESSED_PHOTO_BYTES) break;
-      }
-      if (compressed?.type === mimeType && compressed.size <= MAX_COMPRESSED_PHOTO_BYTES) break;
+    if (!context) {
+      bitmap.close();
+      throw new Error("Your browser could not prepare this photo.");
     }
-    if (!compressed || compressed.size > MAX_COMPRESSED_PHOTO_BYTES) {
-      throw new Error("This photo could not be compressed under 240 KB. Choose a smaller image.");
+    let compressed: Blob | null = null;
+    try {
+      while (true) {
+        canvas.width = width;
+        canvas.height = height;
+        context.imageSmoothingQuality = "high";
+        context.drawImage(bitmap, 0, 0, width, height);
+        compressed = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.72));
+        if (!compressed || compressed.type !== "image/jpeg") {
+          throw new Error("Your browser could not compress this photo as JPEG.");
+        }
+        if (compressed.size <= MAX_COMPRESSED_PHOTO_BYTES) break;
+
+        const currentDimension = Math.max(width, height);
+        if (currentDimension <= 256) {
+          throw new Error("This photo could not be compressed under 150 KB. Choose a smaller image.");
+        }
+        const nextDimension = Math.max(256, Math.floor(currentDimension * 0.85));
+        const resizeScale = nextDimension / currentDimension;
+        width = Math.max(1, Math.round(width * resizeScale));
+        height = Math.max(1, Math.round(height * resizeScale));
+      }
+    } finally {
+      bitmap.close();
     }
 
     return new Promise((resolve, reject) => {

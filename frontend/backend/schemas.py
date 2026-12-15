@@ -7,7 +7,7 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 
 MAX_CHARGER_PHOTOS = 2
-MAX_PHOTO_DATA_URL_LENGTH = 350_000
+MAX_PHOTO_DATA_URL_LENGTH = 2_000_000
 PHOTO_DATA_URL_PATTERN = re.compile(r"^data:(image/jpeg|image/webp);base64,(.+)$")
 
 
@@ -16,7 +16,7 @@ def _validate_photo_data_urls(photos: list[str]) -> list[str]:
         raise ValueError("Upload one or two charger verification photos.")
     for photo in photos:
         if len(photo) > MAX_PHOTO_DATA_URL_LENGTH:
-            raise ValueError("Each compressed charger photo must be smaller than 256 KB.")
+            raise ValueError("Each compressed charger photo must be smaller than 2 MB.")
         match = PHOTO_DATA_URL_PATTERN.fullmatch(photo)
         if not match:
             raise ValueError("Charger photos must be compressed JPEG or WebP images.")
