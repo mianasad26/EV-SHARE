@@ -6,16 +6,38 @@ import "./globals.css";
 const siteUrl = "https://www.getevshare.com";
 const organizationJsonLd = {
   "@context": "https://schema.org",
-  "@type": "Organization",
-  name: "EV Share",
-  url: siteUrl,
-  logo: `${siteUrl}/icon-512.png`
+  "@graph": [
+    {
+      "@type": "Organization",
+      "@id": `${siteUrl}/#organization`,
+      name: "Get EV Share",
+      alternateName: ["EV Share", "getevshare"],
+      url: siteUrl,
+      logo: `${siteUrl}/icon-512.png`
+    },
+    {
+      "@type": "WebSite",
+      "@id": `${siteUrl}/#website`,
+      name: "Get EV Share",
+      alternateName: ["EV Share", "getevshare"],
+      url: siteUrl,
+      publisher: { "@id": `${siteUrl}/#organization` }
+    }
+  ]
 };
 
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),
-  title: "EV Share — Charge together. Go further.",
-  description: "Find and share trusted home EV chargers across Pakistan.",
+  title: "Get EV Share — Home EV Charging Network in Pakistan | EV Share",
+  description: "Get EV Share connects EV drivers with verified home EV chargers across Pakistan. Find, book, and share affordable residential chargers in Lahore, Islamabad, Karachi, and beyond.",
+  keywords: [
+    "Get EV Share",
+    "EV Share",
+    "EV Share Pakistan",
+    "EV charging Pakistan",
+    "home EV charger Lahore",
+    "electric vehicle charging network Pakistan"
+  ],
   icons: {
     icon: [
       { url: "/favicon.ico", sizes: "48x48", type: "image/x-icon" },
@@ -30,8 +52,8 @@ export const metadata: Metadata = {
     type: "website",
     url: siteUrl,
     siteName: "EV Share",
-    title: "EV Share — Charge together. Go further.",
-    description: "Find and share trusted home EV chargers across Pakistan.",
+    title: "Get EV Share — Home EV Charging Network in Pakistan | EV Share",
+    description: "Get EV Share connects EV drivers with verified home EV chargers across Pakistan. Find, book, and share affordable residential chargers in Lahore, Islamabad, Karachi, and beyond.",
     images: [
       {
         url: "/icon-512.png",

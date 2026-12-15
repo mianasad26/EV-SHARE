@@ -182,7 +182,7 @@ export default function CustomerDashboardView({ user }: { user: User }) {
             <header className="relative overflow-hidden rounded-3xl border border-[#26372D] bg-[radial-gradient(ellipse_at_85%_10%,rgba(34,197,94,.20),transparent_35%),linear-gradient(115deg,#121A15,#0D1510)] px-6 py-9 sm:px-10 sm:py-12">
               <p className="mb-4 inline-flex items-center gap-2 rounded-full border border-lime/20 bg-lime/10 px-3 py-1.5 text-[11px] font-semibold text-lime">THE NEIGHBOURHOOD CHARGING NETWORK</p>
               <h1 className="relative z-10 max-w-3xl text-3xl font-bold leading-tight tracking-tight sm:text-4xl xl:text-[42px]">Charge your EV at verified neighbor homes across Pakistan.</h1>
-              <p className="mt-4 max-w-xl text-sm leading-6 text-[#AAB6AE]">Find trusted home chargers, transparent PKR rates, and a convenient stop along your route.</p>
+              <p className="mt-4 max-w-xl text-sm leading-6 text-[#AAB6AE]">Get EV Share connects you with trusted home chargers, transparent PKR rates, and convenient stops along your route.</p>
               <button onClick={() => navigate("Find Chargers")} className="primary-button mt-6">Find a charger <Search size={16} /></button>
               <BatteryCharging className="pointer-events-none absolute -right-4 bottom-[-50px] hidden text-lime/[.08] lg:block" size={310} strokeWidth={0.75} />
             </header>
