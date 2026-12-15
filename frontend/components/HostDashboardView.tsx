@@ -18,6 +18,7 @@ export default function HostDashboardView({ user }: { user: User }) {
   const [chargers, setChargers] = useState<Charger[]>([]);
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [editingId, setEditingId] = useState<number | null>(null);
+  const [addingCharger, setAddingCharger] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loggingOut, setLoggingOut] = useState(false);
   const [busyId, setBusyId] = useState<number | null>(null);
@@ -74,7 +75,7 @@ export default function HostDashboardView({ user }: { user: User }) {
     setNotice("");
   }
 
-  async function saveCharger(event: FormEvent<HTMLFormElement>, chargerId: number | null, photos: string[]) {
+  async function saveCharger(event: FormEvent<HTMLFormElement>, chargerId: number | null, photos: string[]): Promise<boolean> {
     event.preventDefault();
     const formData = new FormData(event.currentTarget);
     const body: Omit<ChargerPayload, "photos"> = {
@@ -97,15 +98,19 @@ export default function HostDashboardView({ user }: { user: User }) {
         const existing = chargers.find((charger) => charger.id === chargerId);
         if (!existing) throw new Error("The charger being edited could not be found.");
         await api.updateCharger(chargerId, { ...body, is_available: existing.is_available });
-        setNotice("Charger details updated.");
       } else {
         await api.createCharger({ ...body, photos });
-        setNotice("Your new charger is listed for drivers across Pakistan.");
       }
       setEditingId(null);
-      await loadData();
+      setAddingCharger(false);
+      setTab("My Chargers");
+      setError("");
+      setNotice("Charger uploaded successfully! Your charger is now live for drivers.");
+      void loadData();
+      return true;
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Could not save your charger.");
+      return false;
     }
   }
 
@@ -207,10 +212,11 @@ export default function HostDashboardView({ user }: { user: User }) {
           <section>
             <Heading eyebrow="YOUR LISTINGS" title="My Chargers" description="Add chargers anywhere in Pakistan, update pricing, edit map coordinates, or pause availability." />
             <div className="mb-6 flex flex-wrap gap-3">
-              <button className="primary-button" onClick={() => setEditingId(null)}><Plus size={16} />Add New Charger</button>
-              {editingId !== null && <button className="secondary-button" onClick={() => setEditingId(null)}>Cancel editing</button>}
+              {editingId === null && !addingCharger && <button className="primary-button" onClick={() => { setEditingId(null); setAddingCharger(true); }}><Plus size={16} />Add New Charger</button>}
+              {(editingId !== null || addingCharger) && <button className="secondary-button" onClick={() => { setEditingId(null); setAddingCharger(false); }}>Cancel</button>}
             </div>
             {editingId !== null && <div className="mb-6"><ChargerEditor key={selectedCharger?.id ?? editingId} charger={selectedCharger} onSave={(event, photos) => saveCharger(event, editingId, photos)} /></div>}
+            {addingCharger && <div className="mb-6"><ChargerEditor key="new-charger" onSave={(event, photos) => saveCharger(event, null, photos)} /></div>}
             {loading
               ? <div className="mb-6"><DashboardDataSkeletons count={3} /></div>
               : <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
@@ -225,7 +231,6 @@ export default function HostDashboardView({ user }: { user: User }) {
                 </article>
               ))}
             </div>}
-            {editingId === null && <ChargerEditor key="new-charger" onSave={(event, photos) => saveCharger(event, null, photos)} />}
             {!chargers.length && <div className="mt-6"><EmptyState title="No chargers listed yet" text="Add your first home charger to accept bookings from EV drivers." /></div>}
           </section>
         )}
@@ -270,6 +275,6 @@ function Profile({ user }: { user: User }) {
 }
 
 function Notice({ kind, text, onClose }: { kind: "error" | "success"; text: string; onClose: () => void }) {
-  return <div role={kind === "error" ? "alert" : "status"} className={`mb-5 flex items-center justify-between gap-3 rounded-xl border px-4 py-3 text-sm ${kind === "error" ? "border-red-900/70 bg-red-950/30 text-red-200" : "border-lime/25 bg-lime/5 text-lime"}`}><span>{text}</span><button aria-label="Dismiss message" onClick={onClose}><X size={16} /></button></div>;
+  return <div role={kind === "error" ? "alert" : "status"} className={`mb-5 flex items-center justify-between gap-3 rounded-xl border px-4 text-sm ${kind === "error" ? "border-red-900/70 bg-red-950/30 py-3 text-red-200" : "border-lime/40 bg-lime/10 py-4 font-semibold text-lime shadow-[0_0_24px_rgba(34,197,94,0.12)]"}`}><span>{text}</span><button aria-label="Dismiss message" onClick={onClose}><X size={16} /></button></div>;
 }
 

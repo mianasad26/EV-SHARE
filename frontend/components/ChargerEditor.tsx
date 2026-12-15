@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import { FormEvent, useRef, useState } from "react";
-import { ArrowLeft, ArrowRight, Check, ImagePlus, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, ImagePlus, Plus, X } from "lucide-react";
 import { Charger } from "@/lib/api";
 import { PAKISTANI_CITIES, cityCoordinates, zonesForCity, zoneCoordinates } from "@/lib/locations";
 import ChargerLocationPicker from "@/components/ChargerLocationPicker";
@@ -17,7 +17,7 @@ export default function ChargerEditor({
 }: {
   charger?: Charger | null;
   compact?: boolean;
-  onSave: (event: FormEvent<HTMLFormElement>, photos: string[]) => void;
+  onSave: (event: FormEvent<HTMLFormElement>, photos: string[]) => Promise<boolean>;
 }) {
   const initialCity = charger?.city || "Lahore";
   const initialZone = charger?.zone || zonesForCity(initialCity)[0];
@@ -30,8 +30,11 @@ export default function ChargerEditor({
   const [photos, setPhotos] = useState<string[]>([]);
   const [photoError, setPhotoError] = useState("");
   const [compressing, setCompressing] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const isSubmittingRef = useRef(false);
   const photoInputRef = useRef<HTMLInputElement>(null);
   const listId = `zones-${charger?.id ?? (compact ? "quick" : "new")}`;
+  const photoInputId = `charger-photos-${charger?.id ?? (compact ? "quick" : "new")}`;
   const isNewCharger = !charger;
 
   function chooseCity(nextCity: string) {
@@ -101,27 +104,30 @@ export default function ChargerEditor({
   }
 
   async function selectPhotos(files: FileList | null) {
-    if (!files) return;
+    if (!files || files.length === 0 || isSubmittingRef.current) return;
     const selected = Array.from(files);
-    if (selected.length < 1 || selected.length > 2) {
-      setPhotoError("Choose one or two photos.");
-      setPhotos([]);
+    const remainingSlots = 2 - photos.length;
+    if (remainingSlots <= 0) {
+      setPhotoError("Remove a photo before adding another.");
       return;
     }
-    setPhotoError("");
+    const selectedForUpload = selected.slice(0, remainingSlots);
+    setPhotoError(selected.length > remainingSlots ? "A charger can have up to two photos; extra selections were ignored." : "");
     setCompressing(true);
     try {
-      setPhotos(await Promise.all(selected.map(compressPhoto)));
+      const newPhotos = await Promise.all(selectedForUpload.map(compressPhoto));
+      setPhotos((current) => [...current, ...newPhotos].slice(0, 2));
     } catch (reason) {
-      setPhotos([]);
       setPhotoError(reason instanceof Error ? reason.message : "Could not process these photos.");
     } finally {
       setCompressing(false);
+      if (photoInputRef.current) photoInputRef.current.value = "";
     }
   }
 
-  function submit(event: FormEvent<HTMLFormElement>) {
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (isSubmittingRef.current) return;
     if (isNewCharger && step === 1) {
       setStep(2);
       return;
@@ -130,7 +136,19 @@ export default function ChargerEditor({
       setPhotoError("Upload at least one photo of your charger and parking setup.");
       return;
     }
-    onSave(event, photos);
+    isSubmittingRef.current = true;
+    setIsSubmitting(true);
+    try {
+      const saved = await onSave(event, photos);
+      if (!saved) {
+        isSubmittingRef.current = false;
+        setIsSubmitting(false);
+      }
+    } catch (reason) {
+      setPhotoError(reason instanceof Error ? reason.message : "Could not publish this charger.");
+      isSubmittingRef.current = false;
+      setIsSubmitting(false);
+    }
   }
 
   const inputColumns = compact ? "md:grid-cols-2" : "md:grid-cols-2 xl:grid-cols-3";
@@ -192,21 +210,31 @@ export default function ChargerEditor({
         <fieldset hidden={step !== 2} className="space-y-4">
           <div>
             <h3 className="font-semibold">2-step verification photos</h3>
-            <p className="mt-1 text-sm leading-6 text-[#89968E]">Add one or two clear photos showing the charger setup and the parking spot. Photos are compressed on your device before they are saved.</p>
+            <p className="mt-1 text-sm leading-6 text-[#89968E]">Add one or two clear photos: show the charger and plug, then the parking spot. Photos are compressed on your device before they are saved.</p>
           </div>
-          <label className="flex min-h-36 cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed border-lime/30 bg-lime/[0.03] p-5 text-center hover:bg-lime/[0.06]">
-            <ImagePlus size={25} className="text-lime" />
-            <span className="mt-2 text-sm font-semibold">Choose charger photos</span>
-            <span className="mt-1 text-xs text-[#829087]">JPEG, PNG, or WebP · up to 2 images</span>
-            <input
-              ref={photoInputRef}
-              className="sr-only"
-              type="file"
-              accept="image/jpeg,image/png,image/webp"
-              multiple
-              onChange={(event) => { void selectPhotos(event.target.files); }}
-            />
-          </label>
+          {photos.length === 0 && (
+            <label htmlFor={photoInputId} className="flex min-h-36 cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed border-lime/30 bg-lime/[0.03] p-5 text-center hover:bg-lime/[0.06]">
+              <ImagePlus size={25} className="text-lime" />
+              <span className="mt-2 text-sm font-semibold">Choose charger photos</span>
+              <span className="mt-1 text-xs text-[#829087]">JPEG, PNG, or WebP · choose one or two</span>
+            </label>
+          )}
+          {photos.length === 1 && (
+            <button type="button" className="secondary-button" disabled={compressing || isSubmitting} onClick={() => photoInputRef.current?.click()}>
+              <Plus size={15} />Add 2nd photo
+            </button>
+          )}
+          <input
+            id={photoInputId}
+            ref={photoInputRef}
+            className="sr-only"
+            type="file"
+            accept="image/*"
+            multiple
+            aria-label="Upload one or two charger verification photos"
+            disabled={compressing || isSubmitting || photos.length >= 2}
+            onChange={(event) => { void selectPhotos(event.target.files); }}
+          />
           {compressing && <p role="status" className="text-xs text-sky-300">Compressing photos on your device…</p>}
           {photoError && <p role="alert" className="text-xs text-red-300">{photoError}</p>}
           {photos.length > 0 && (
@@ -217,11 +245,12 @@ export default function ChargerEditor({
                   <button
                     type="button"
                     aria-label={`Remove verification photo ${index + 1}`}
+                    disabled={compressing || isSubmitting}
                     onClick={() => {
                       setPhotos((current) => current.filter((_, photoIndex) => photoIndex !== index));
                       if (photoInputRef.current) photoInputRef.current.value = "";
                     }}
-                    className="absolute right-2 top-2 rounded-full bg-black/75 p-1.5 text-white hover:bg-black"
+                    className="absolute right-2 top-2 rounded-full bg-black/75 p-1.5 text-white hover:bg-black disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     <X size={15} />
                   </button>
@@ -234,8 +263,8 @@ export default function ChargerEditor({
 
       <div className="mt-5 flex flex-wrap gap-3">
         {isNewCharger && step === 2 && <button type="button" className="secondary-button" onClick={() => setStep(1)}><ArrowLeft size={15} />Back to details</button>}
-        <button className="primary-button w-full sm:w-auto" disabled={compressing || (isNewCharger && step === 2 && photos.length === 0)}>
-          {isNewCharger ? step === 1 ? <>Continue to verification <ArrowRight size={15} /></> : "Verify photos & add charger" : "Save charger updates"}
+        <button className="primary-button w-full sm:w-auto" disabled={isSubmitting || compressing || (isNewCharger && step === 2 && photos.length === 0)}>
+          {isSubmitting ? "Publishing charger..." : isNewCharger ? step === 1 ? <>Continue to verification <ArrowRight size={15} /></> : "Verify photos & add charger" : "Save charger updates"}
         </button>
       </div>
     </form>
