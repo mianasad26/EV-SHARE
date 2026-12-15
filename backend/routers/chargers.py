@@ -1,3 +1,5 @@
+import json
+
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
@@ -62,7 +64,8 @@ def create_charger(
     user: User = Depends(require_host),
     db: Session = Depends(get_db),
 ):
-    charger = Charger(**payload.model_dump(), host_id=user.id)
+    charger_data = payload.model_dump(exclude={"photos"})
+    charger = Charger(**charger_data, host_id=user.id, photos=json.dumps(payload.photos))
     db.add(charger)
     db.commit()
     db.refresh(charger)

@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { BatteryCharging, Clock3, MapPin, Pencil, Plus, Wallet, Zap, X } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
@@ -73,10 +74,10 @@ export default function HostDashboardView({ user }: { user: User }) {
     setNotice("");
   }
 
-  async function saveCharger(event: FormEvent<HTMLFormElement>, chargerId: number | null) {
+  async function saveCharger(event: FormEvent<HTMLFormElement>, chargerId: number | null, photos: string[]) {
     event.preventDefault();
     const formData = new FormData(event.currentTarget);
-    const body: ChargerPayload = {
+    const body: Omit<ChargerPayload, "photos"> = {
       title: String(formData.get("title")).trim(),
       city: String(formData.get("city")),
       area: String(formData.get("area")),
@@ -98,7 +99,7 @@ export default function HostDashboardView({ user }: { user: User }) {
         await api.updateCharger(chargerId, { ...body, is_available: existing.is_available });
         setNotice("Charger details updated.");
       } else {
-        await api.createCharger(body);
+        await api.createCharger({ ...body, photos });
         setNotice("Your new charger is listed for drivers across Pakistan.");
       }
       setEditingId(null);
@@ -197,7 +198,7 @@ export default function HostDashboardView({ user }: { user: User }) {
 
             <section id="quick-add-charger">
               <div className="mb-4"><p className="text-xs font-bold tracking-[.15em] text-lime">GROW YOUR NETWORK</p><h2 className="mt-1 text-xl font-bold">Quick add a charger</h2></div>
-              <ChargerEditor compact onSave={(event) => saveCharger(event, null)} />
+              <ChargerEditor compact onSave={(event, photos) => saveCharger(event, null, photos)} />
             </section>
           </section>
         )}
@@ -209,12 +210,13 @@ export default function HostDashboardView({ user }: { user: User }) {
               <button className="primary-button" onClick={() => setEditingId(null)}><Plus size={16} />Add New Charger</button>
               {editingId !== null && <button className="secondary-button" onClick={() => setEditingId(null)}>Cancel editing</button>}
             </div>
-            {editingId !== null && <div className="mb-6"><ChargerEditor key={selectedCharger?.id ?? editingId} charger={selectedCharger} onSave={(event) => saveCharger(event, editingId)} /></div>}
+            {editingId !== null && <div className="mb-6"><ChargerEditor key={selectedCharger?.id ?? editingId} charger={selectedCharger} onSave={(event, photos) => saveCharger(event, editingId, photos)} /></div>}
             {loading
               ? <div className="mb-6"><DashboardDataSkeletons count={3} /></div>
               : <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
               {chargers.map((charger) => (
                 <article key={charger.id} className="panel p-5">
+                  {charger.photos.length > 0 && <div className="relative mb-4 aspect-[16/9] overflow-hidden rounded-xl border border-line"><Image src={charger.photos[0]} alt={`${charger.title} charger setup`} fill unoptimized sizes="(max-width: 768px) 100vw, 33vw" className="object-cover" /><span className="absolute bottom-2 left-2 rounded-full border border-lime/30 bg-[#07120A]/90 px-2.5 py-1 text-[10px] font-bold text-lime">Photo Verified</span></div>}
                   <div className="flex items-start justify-between gap-3"><div className="flex h-11 w-11 items-center justify-center rounded-xl bg-lime/10 text-lime"><MapPin size={20} /></div><span className={`rounded-full px-3 py-1 text-[11px] font-semibold ${charger.is_available ? "bg-lime/10 text-lime" : "bg-amber-400/10 text-amber-300"}`}>{charger.is_available ? "Available" : "Paused"}</span></div>
                   <h3 className="mt-4 font-semibold">{charger.title}</h3>
                   <p className="mt-1 text-xs text-[#8F9C94]">{charger.zone}, {charger.city}</p>
@@ -223,7 +225,7 @@ export default function HostDashboardView({ user }: { user: User }) {
                 </article>
               ))}
             </div>}
-            {editingId === null && <ChargerEditor key="new-charger" onSave={(event) => saveCharger(event, null)} />}
+            {editingId === null && <ChargerEditor key="new-charger" onSave={(event, photos) => saveCharger(event, null, photos)} />}
             {!chargers.length && <div className="mt-6"><EmptyState title="No chargers listed yet" text="Add your first home charger to accept bookings from EV drivers." /></div>}
           </section>
         )}

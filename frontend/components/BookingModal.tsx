@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { FormEvent, useState } from "react";
 import { X, Zap } from "lucide-react";
 import { api, Booking, Charger } from "@/lib/api";
@@ -53,6 +54,14 @@ export default function BookingModal({
         {activeCharger ? (
           <>
             <div className="mb-5 rounded-xl border border-line bg-[#0D120F] p-4">
+              {activeCharger.photos.length > 0 && (
+                <>
+                  <div className="relative mb-3 aspect-[16/9] overflow-hidden rounded-lg">
+                    <Image src={activeCharger.photos[0]} alt={`${activeCharger.title} charger setup`} fill unoptimized sizes="(max-width: 768px) 100vw, 450px" className="object-cover" />
+                  </div>
+                  <p className="mb-2 inline-flex rounded-full border border-lime/25 bg-lime/10 px-2.5 py-1 text-[10px] font-bold text-lime">Photo Verified</p>
+                </>
+              )}
               <p className="font-semibold">{activeCharger.title}</p>
               <p className="mt-1 text-sm text-[#91A098]">{activeCharger.area} · {activeCharger.connector_type} · {activeCharger.power_kw} kW</p>
               <p className="mt-3 text-sm font-semibold text-lime">PKR {activeCharger.price_per_kwh} / kWh</p>
@@ -69,6 +78,21 @@ export default function BookingModal({
           </>
         ) : booking && (
           <div className="space-y-4">
+            {(booking?.charger_photos.length ?? 0) > 0 && booking && (
+              <div>
+                <div className="mb-2 flex items-center justify-between">
+                  <p className="text-xs font-bold uppercase tracking-wide text-lime">Photo Verified</p>
+                  <span className="text-[11px] text-[#829087]">{booking.charger_photos.length} charger photo{booking.charger_photos.length === 1 ? "" : "s"}</span>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  {booking.charger_photos.map((photo, index) => (
+                    <div key={`${booking.id}-photo-${index}`} className="relative aspect-[4/3] overflow-hidden rounded-lg border border-line">
+                      <Image src={photo} alt={`${booking.charger_title} verification photo ${index + 1}`} fill unoptimized sizes="(max-width: 640px) 50vw, 220px" className="object-cover" />
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
             <div className="grid grid-cols-2 gap-3 text-sm">
               <Detail label="Status" value={booking.status} />
               <Detail label="Date & time" value={`${booking.booking_date} · ${booking.time_slot}`} />

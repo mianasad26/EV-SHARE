@@ -13,6 +13,7 @@ class PrivacyBoundaryTests(unittest.TestCase):
             title="Test home charger",
             city="Lahore",
             area="Gulberg III",
+            photos='["data:image/jpeg;base64,/9j/"]',
             exact_address="Private street address",
             arrival_instructions="Private gate instructions",
         )
@@ -33,6 +34,7 @@ class PrivacyBoundaryTests(unittest.TestCase):
     def test_booking_private_details_are_hidden_until_accepted(self):
         pending = _serialize(self.booking, reveal_private=True)
         self.assertEqual(pending["customer_name"], "EV Driver")
+        self.assertEqual(pending["charger_photos"], ["data:image/jpeg;base64,/9j/"])
         self.assertIsNone(pending["exact_address"])
         self.assertIsNone(pending["arrival_instructions"])
 

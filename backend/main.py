@@ -27,6 +27,19 @@ def migrate_charger_city_column():
     Index("ix_chargers_city", Charger.city).create(bind=engine, checkfirst=True)
 
 
+def migrate_charger_photos_column():
+    columns = {column["name"] for column in inspect(engine).get_columns("chargers")}
+    if "photos" in columns:
+        return
+    alter_column = (
+        "ALTER TABLE chargers ADD COLUMN IF NOT EXISTS photos TEXT NOT NULL DEFAULT '[]'"
+        if engine.dialect.name == "postgresql"
+        else "ALTER TABLE chargers ADD COLUMN photos TEXT NOT NULL DEFAULT '[]'"
+    )
+    with engine.begin() as connection:
+        connection.execute(text(alter_column))
+
+
 def cleanup_legacy_demo_chargers(db: Session) -> int:
     demo_owner_ids = [
         user_id
@@ -62,6 +75,7 @@ def cleanup_legacy_demo_chargers(db: Session) -> int:
 async def lifespan(_: FastAPI):
     Base.metadata.create_all(bind=engine)
     migrate_charger_city_column()
+    migrate_charger_photos_column()
     with SessionLocal() as db:
         cleanup_legacy_demo_chargers(db)
     yield

@@ -1,3 +1,4 @@
+import json
 from datetime import date
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -30,6 +31,7 @@ def _serialize(booking: Booking, reveal_private: bool = False) -> dict:
         "status": booking.status,
         "exact_address": charger.exact_address if accepted else None,
         "arrival_instructions": charger.arrival_instructions if accepted else None,
+        "charger_photos": json.loads(charger.photos or "[]"),
         "created_at": booking.created_at,
     }
 

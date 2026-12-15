@@ -29,6 +29,7 @@ export type Charger = {
   latitude: number;
   longitude: number;
   is_available: boolean;
+  photos: string[];
   exact_address?: string;
   arrival_instructions?: string;
 };
@@ -48,6 +49,7 @@ export type Booking = {
   status: "Pending" | "Accepted" | "Rejected" | "Completed" | "Cancelled";
   exact_address?: string | null;
   arrival_instructions?: string | null;
+  charger_photos: string[];
   created_at: string;
 };
 
@@ -64,9 +66,10 @@ export type ChargerPayload = {
   longitude: number;
   exact_address: string;
   arrival_instructions: string;
+  photos: string[];
 };
 
-export type ChargerUpdatePayload = Omit<ChargerPayload, "exact_address" | "arrival_instructions"> &
+export type ChargerUpdatePayload = Omit<ChargerPayload, "photos" | "exact_address" | "arrival_instructions"> &
   Partial<Pick<ChargerPayload, "exact_address" | "arrival_instructions">>;
 
 const API_URL = (process.env.NEXT_PUBLIC_API_URL || "").replace(/\/$/, "");

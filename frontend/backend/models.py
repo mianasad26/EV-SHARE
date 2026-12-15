@@ -37,6 +37,7 @@ class Charger(Base):
     longitude: Mapped[float] = mapped_column(Float)
     exact_address: Mapped[str] = mapped_column(String(255))
     arrival_instructions: Mapped[str] = mapped_column(Text)
+    photos: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
     is_available: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
     host: Mapped[User | None] = relationship(back_populates="chargers")

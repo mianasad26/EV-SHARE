@@ -1,10 +1,14 @@
 "use client";
 
-import { FormEvent, useState } from "react";
+import Image from "next/image";
+import { FormEvent, useRef, useState } from "react";
+import { ArrowLeft, ArrowRight, Check, ImagePlus, X } from "lucide-react";
 import { Charger } from "@/lib/api";
 import { PAKISTANI_CITIES, cityCoordinates, zonesForCity, zoneCoordinates } from "@/lib/locations";
+import ChargerLocationPicker from "@/components/ChargerLocationPicker";
 
 const CONNECTORS = ["Type 2", "CCS2", "GB/T", "Type 1"];
+const MAX_COMPRESSED_PHOTO_BYTES = 240_000;
 
 export default function ChargerEditor({
   charger,
@@ -13,7 +17,7 @@ export default function ChargerEditor({
 }: {
   charger?: Charger | null;
   compact?: boolean;
-  onSave: (event: FormEvent<HTMLFormElement>) => void;
+  onSave: (event: FormEvent<HTMLFormElement>, photos: string[]) => void;
 }) {
   const initialCity = charger?.city || "Lahore";
   const initialZone = charger?.zone || zonesForCity(initialCity)[0];
@@ -22,7 +26,13 @@ export default function ChargerEditor({
   const [zone, setZone] = useState(initialZone);
   const [latitude, setLatitude] = useState(charger?.latitude ?? initialCoordinates[0]);
   const [longitude, setLongitude] = useState(charger?.longitude ?? initialCoordinates[1]);
+  const [step, setStep] = useState(1);
+  const [photos, setPhotos] = useState<string[]>([]);
+  const [photoError, setPhotoError] = useState("");
+  const [compressing, setCompressing] = useState(false);
+  const photoInputRef = useRef<HTMLInputElement>(null);
   const listId = `zones-${charger?.id ?? (compact ? "quick" : "new")}`;
+  const isNewCharger = !charger;
 
   function chooseCity(nextCity: string) {
     const nextZone = zonesForCity(nextCity)[0] || "";
@@ -42,38 +52,178 @@ export default function ChargerEditor({
     }
   }
 
+  async function compressPhoto(file: File): Promise<string> {
+    if (!file.type.startsWith("image/")) throw new Error("Choose an image file for charger verification.");
+    if (file.size > 20_000_000) throw new Error("Choose a photo smaller than 20 MB.");
+    const bitmap = await createImageBitmap(file);
+    const maxDimension = 1440;
+    const scale = Math.min(1, maxDimension / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("Your browser could not prepare this photo.");
+    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    bitmap.close();
+
+    let compressed: Blob | null = null;
+    for (const mimeType of ["image/webp", "image/jpeg"]) {
+      for (const quality of [0.78, 0.66, 0.54, 0.42]) {
+        compressed = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, mimeType, quality));
+        if (compressed?.type === mimeType && compressed.size <= MAX_COMPRESSED_PHOTO_BYTES) break;
+      }
+      if (compressed?.type === mimeType && compressed.size <= MAX_COMPRESSED_PHOTO_BYTES) break;
+    }
+    if (!compressed || compressed.size > MAX_COMPRESSED_PHOTO_BYTES) {
+      throw new Error("This photo could not be compressed under 240 KB. Choose a smaller image.");
+    }
+
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => typeof reader.result === "string" ? resolve(reader.result) : reject(new Error("Could not read the compressed photo."));
+      reader.onerror = () => reject(new Error("Could not read the compressed photo."));
+      reader.readAsDataURL(compressed);
+    });
+  }
+
+  async function selectPhotos(files: FileList | null) {
+    if (!files) return;
+    const selected = Array.from(files);
+    if (selected.length < 1 || selected.length > 2) {
+      setPhotoError("Choose one or two photos.");
+      setPhotos([]);
+      return;
+    }
+    setPhotoError("");
+    setCompressing(true);
+    try {
+      setPhotos(await Promise.all(selected.map(compressPhoto)));
+    } catch (reason) {
+      setPhotos([]);
+      setPhotoError(reason instanceof Error ? reason.message : "Could not process these photos.");
+    } finally {
+      setCompressing(false);
+    }
+  }
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (isNewCharger && step === 1) {
+      setStep(2);
+      return;
+    }
+    if (isNewCharger && photos.length === 0) {
+      setPhotoError("Upload at least one photo of your charger and parking setup.");
+      return;
+    }
+    onSave(event, photos);
+  }
+
   const inputColumns = compact ? "md:grid-cols-2" : "md:grid-cols-2 xl:grid-cols-3";
   return (
-    <form className="panel p-5 sm:p-6" onSubmit={(event) => onSave(event)}>
+    <form className="panel p-5 sm:p-6" onSubmit={submit}>
       <div className="mb-5">
         <p className="text-[10px] font-bold tracking-[.19em] text-lime">{charger ? "EDIT LISTING" : "HOST A HOME CHARGER"}</p>
         <h2 className="mt-1 text-lg font-bold">{charger ? charger.title : "Add a charger anywhere in Pakistan"}</h2>
         <p className="mt-1 text-sm text-[#89968E]">Public map pins are approximate. Private address and arrival details are shared after acceptance.</p>
+        {isNewCharger && (
+          <div className="mt-4 flex items-center gap-2 text-xs">
+            {[1, 2].map((number) => (
+              <span key={number} className={`inline-flex items-center gap-2 rounded-full border px-3 py-1.5 ${step === number ? "border-lime/40 bg-lime/10 text-lime" : "border-line text-[#829087]"}`}>
+                {step > number ? <Check size={13} /> : number} {number === 1 ? "Charger details" : "Photo verification"}
+              </span>
+            ))}
+          </div>
+        )}
       </div>
-      <div className={`grid gap-4 ${inputColumns}`}>
-        <Field label="Listing name" name="title" defaultValue={charger?.title} placeholder="e.g. F-7 Neighbour Chargepoint" required />
-        <label className="block space-y-2 text-xs font-medium text-[#A8B4AC]">City
-          <select className="field" name="city" value={city} onChange={(event) => chooseCity(event.target.value)}>{PAKISTANI_CITIES.map((name) => <option key={name}>{name}</option>)}</select>
-        </label>
-        <label className="block space-y-2 text-xs font-medium text-[#A8B4AC]">Area / Zone
-          <input className="field" name="zone" list={listId} value={zone} onChange={(event) => chooseZone(event.target.value)} required placeholder="Select or enter a zone" />
-          <datalist id={listId}>{zonesForCity(city).map((name) => <option key={name} value={name} />)}</datalist>
-          <input type="hidden" name="area" value={zone} />
-        </label>
-        <label className="block space-y-2 text-xs font-medium text-[#A8B4AC]">Connector type
-          <select className="field" name="connector_type" defaultValue={charger?.connector_type || "Type 2"}>{CONNECTORS.map((connector) => <option key={connector}>{connector}</option>)}</select>
-        </label>
-        <Field label="Power (kW)" name="power_kw" type="number" defaultValue={charger?.power_kw ?? 11} required />
-        <Field label="Rate (PKR / kWh)" name="price_per_kwh" type="number" defaultValue={charger?.price_per_kwh ?? 65} required />
-        <Field label="Availability hours" name="availability" defaultValue={charger?.availability || "Daily · 8 AM – 10 PM"} required />
-        <Field label="Map latitude (approximate)" name="latitude" type="number" value={latitude} step="any" onChange={(value) => setLatitude(Number(value))} required />
-        <Field label="Map longitude (approximate)" name="longitude" type="number" value={longitude} step="any" onChange={(value) => setLongitude(Number(value))} required />
-        <Field label="Private street address" name="exact_address" defaultValue={charger?.exact_address} placeholder="Shared only after acceptance" required />
-        <label className="block space-y-2 text-xs font-medium text-[#A8B4AC] md:col-span-2">Private arrival instructions
-          <textarea className="field min-h-20 resize-y" name="arrival_instructions" defaultValue={charger?.arrival_instructions} placeholder="Gate, parking, or arrival details shared after acceptance" required />
-        </label>
+
+      <fieldset hidden={isNewCharger && step !== 1}>
+        <div className={`grid gap-4 ${inputColumns}`}>
+          <Field label="Listing name" name="title" defaultValue={charger?.title} placeholder="e.g. F-7 Neighbour Chargepoint" required />
+          <label className="block space-y-2 text-xs font-medium text-[#A8B4AC]">City
+            <select className="field" name="city" value={city} onChange={(event) => chooseCity(event.target.value)}>{PAKISTANI_CITIES.map((name) => <option key={name}>{name}</option>)}</select>
+          </label>
+          <label className="block space-y-2 text-xs font-medium text-[#A8B4AC]">Area / Zone
+            <input className="field" name="zone" list={listId} value={zone} onChange={(event) => chooseZone(event.target.value)} required placeholder="Select or enter a zone" />
+            <datalist id={listId}>{zonesForCity(city).map((name) => <option key={name} value={name} />)}</datalist>
+            <input type="hidden" name="area" value={zone} />
+          </label>
+          <label className="block space-y-2 text-xs font-medium text-[#A8B4AC]">Connector type
+            <select className="field" name="connector_type" defaultValue={charger?.connector_type || "Type 2"}>{CONNECTORS.map((connector) => <option key={connector}>{connector}</option>)}</select>
+          </label>
+          <Field label="Power (kW)" name="power_kw" type="number" defaultValue={charger?.power_kw ?? 11} required />
+          <Field label="Rate (PKR / kWh)" name="price_per_kwh" type="number" defaultValue={charger?.price_per_kwh ?? 65} required />
+          <Field label="Availability hours" name="availability" defaultValue={charger?.availability || "Daily · 8 AM – 10 PM"} required />
+          <div className="space-y-2 text-xs font-medium text-[#A8B4AC] md:col-span-2 xl:col-span-3">
+            <p>Pin location on map</p>
+            <ChargerLocationPicker
+              latitude={latitude}
+              longitude={longitude}
+              onChange={(nextLatitude, nextLongitude) => {
+                setLatitude(nextLatitude);
+                setLongitude(nextLongitude);
+              }}
+            />
+          </div>
+          <Field label="Map latitude (approximate)" name="latitude" type="number" value={latitude} step="any" min={23.5} max={37.5} onChange={(value) => setLatitude(Number(value))} required />
+          <Field label="Map longitude (approximate)" name="longitude" type="number" value={longitude} step="any" min={60} max={78} onChange={(value) => setLongitude(Number(value))} required />
+          <Field label="Private street address" name="exact_address" defaultValue={charger?.exact_address} placeholder="Shared only after acceptance" required />
+          <label className="block space-y-2 text-xs font-medium text-[#A8B4AC] md:col-span-2">Private arrival instructions
+            <textarea className="field min-h-20 resize-y" name="arrival_instructions" defaultValue={charger?.arrival_instructions} placeholder="Gate, parking, or arrival details shared after acceptance" required />
+          </label>
+        </div>
+      </fieldset>
+
+      {isNewCharger && (
+        <fieldset hidden={step !== 2} className="space-y-4">
+          <div>
+            <h3 className="font-semibold">2-step verification photos</h3>
+            <p className="mt-1 text-sm leading-6 text-[#89968E]">Add one or two clear photos showing the charger setup and the parking spot. Photos are compressed on your device before they are saved.</p>
+          </div>
+          <label className="flex min-h-36 cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed border-lime/30 bg-lime/[0.03] p-5 text-center hover:bg-lime/[0.06]">
+            <ImagePlus size={25} className="text-lime" />
+            <span className="mt-2 text-sm font-semibold">Choose charger photos</span>
+            <span className="mt-1 text-xs text-[#829087]">JPEG, PNG, or WebP · up to 2 images</span>
+            <input
+              ref={photoInputRef}
+              className="sr-only"
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              multiple
+              onChange={(event) => { void selectPhotos(event.target.files); }}
+            />
+          </label>
+          {compressing && <p role="status" className="text-xs text-sky-300">Compressing photos on your device…</p>}
+          {photoError && <p role="alert" className="text-xs text-red-300">{photoError}</p>}
+          {photos.length > 0 && (
+            <div className="grid gap-3 sm:grid-cols-2">
+              {photos.map((photo, index) => (
+                <div key={photo} className="relative aspect-[16/10] overflow-hidden rounded-xl border border-line">
+                  <Image src={photo} alt={`Charger verification photo ${index + 1} preview`} fill unoptimized sizes="(max-width: 640px) 100vw, 50vw" className="object-cover" />
+                  <button
+                    type="button"
+                    aria-label={`Remove verification photo ${index + 1}`}
+                    onClick={() => {
+                      setPhotos((current) => current.filter((_, photoIndex) => photoIndex !== index));
+                      if (photoInputRef.current) photoInputRef.current.value = "";
+                    }}
+                    className="absolute right-2 top-2 rounded-full bg-black/75 p-1.5 text-white hover:bg-black"
+                  >
+                    <X size={15} />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </fieldset>
+      )}
+
+      <div className="mt-5 flex flex-wrap gap-3">
+        {isNewCharger && step === 2 && <button type="button" className="secondary-button" onClick={() => setStep(1)}><ArrowLeft size={15} />Back to details</button>}
+        <button className="primary-button w-full sm:w-auto" disabled={compressing || (isNewCharger && step === 2 && photos.length === 0)}>
+          {isNewCharger ? step === 1 ? <>Continue to verification <ArrowRight size={15} /></> : "Verify photos & add charger" : "Save charger updates"}
+        </button>
       </div>
-      <button className="primary-button mt-5 w-full sm:w-auto">{charger ? "Save charger updates" : "Add New Charger"}</button>
     </form>
   );
 }
@@ -87,6 +237,8 @@ function Field({
   type = "text",
   required = false,
   step,
+  min,
+  max,
   onChange
 }: {
   label: string;
@@ -97,11 +249,13 @@ function Field({
   type?: string;
   required?: boolean;
   step?: string;
+  min?: number;
+  max?: number;
   onChange?: (value: string) => void;
 }) {
   return (
     <label className="block space-y-2 text-xs font-medium text-[#A8B4AC]">{label}
-      <input className="field" name={name} type={type} step={step} defaultValue={defaultValue} value={value} onChange={onChange ? (event) => onChange(event.target.value) : undefined} placeholder={placeholder} required={required} min={type === "number" ? 0 : undefined} />
+      <input className="field" name={name} type={type} step={step} defaultValue={defaultValue} value={value} onChange={onChange ? (event) => onChange(event.target.value) : undefined} placeholder={placeholder} required={required} min={min ?? (type === "number" ? 0 : undefined)} max={max} />
     </label>
   );
 }

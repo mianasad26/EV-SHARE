@@ -1,7 +1,8 @@
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.orm import sessionmaker
+from unittest.mock import patch
 
-from backend.main import cleanup_legacy_demo_chargers
+from backend.main import cleanup_legacy_demo_chargers, migrate_charger_photos_column
 from backend.models import Base, Booking, Charger, User
 
 
@@ -70,4 +71,21 @@ def test_cleanup_removes_unowned_and_demo_chargers_but_preserves_host_listings()
         assert [item.title for item in db.query(Charger).all()] == ["Real home charger"]
         assert db.query(Booking).count() == 1
 
+    engine.dispose()
+
+
+def test_photos_migration_adds_column_to_existing_sqlite_table():
+    engine = create_engine("sqlite://")
+    with engine.begin() as connection:
+        connection.execute(text("CREATE TABLE chargers (id INTEGER PRIMARY KEY)"))
+
+    with patch("backend.main.engine", engine):
+        migrate_charger_photos_column()
+
+    columns = {column["name"]: column for column in inspect(engine).get_columns("chargers")}
+    assert "photos" in columns
+    with engine.connect() as connection:
+        connection.execute(text("INSERT INTO chargers (id) VALUES (1)"))
+        photos = connection.execute(text("SELECT photos FROM chargers WHERE id = 1")).scalar_one()
+    assert photos == "[]"
     engine.dispose()

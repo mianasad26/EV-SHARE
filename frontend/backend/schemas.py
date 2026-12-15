@@ -1,6 +1,48 @@
+import base64
+import json
+import re
 from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
+
+
+MAX_CHARGER_PHOTOS = 2
+MAX_PHOTO_DATA_URL_LENGTH = 350_000
+PHOTO_DATA_URL_PATTERN = re.compile(r"^data:(image/jpeg|image/webp);base64,(.+)$")
+
+
+def _validate_photo_data_urls(photos: list[str]) -> list[str]:
+    if not 1 <= len(photos) <= MAX_CHARGER_PHOTOS:
+        raise ValueError("Upload one or two charger verification photos.")
+    for photo in photos:
+        if len(photo) > MAX_PHOTO_DATA_URL_LENGTH:
+            raise ValueError("Each compressed charger photo must be smaller than 256 KB.")
+        match = PHOTO_DATA_URL_PATTERN.fullmatch(photo)
+        if not match:
+            raise ValueError("Charger photos must be compressed JPEG or WebP images.")
+        mime_type, encoded = match.groups()
+        try:
+            image = base64.b64decode(encoded, validate=True)
+        except ValueError as exc:
+            raise ValueError("A charger photo is not valid base64 image data.") from exc
+        is_jpeg = mime_type == "image/jpeg" and image.startswith(b"\xff\xd8\xff")
+        is_webp = mime_type == "image/webp" and image.startswith(b"RIFF") and image[8:12] == b"WEBP"
+        if not (is_jpeg or is_webp):
+            raise ValueError("A charger photo does not match its declared image format.")
+    return photos
+
+
+def _decode_photos(value):
+    if value is None:
+        return []
+    if isinstance(value, str):
+        try:
+            value = json.loads(value)
+        except json.JSONDecodeError as exc:
+            raise ValueError("Stored charger photos are not valid JSON.") from exc
+    if not isinstance(value, list) or not all(isinstance(photo, str) for photo in value):
+        raise ValueError("Stored charger photos must be a list of image URLs.")
+    return value
 
 
 class UserCreate(BaseModel):
@@ -60,7 +102,12 @@ class ChargerBase(BaseModel):
 
 
 class ChargerCreate(ChargerBase):
-    pass
+    photos: list[str] = Field(min_length=1, max_length=MAX_CHARGER_PHOTOS)
+
+    @field_validator("photos")
+    @classmethod
+    def validate_photos(cls, value: list[str]) -> list[str]:
+        return _validate_photo_data_urls(value)
 
 
 class ChargerUpdate(ChargerBase):
@@ -85,6 +132,12 @@ class ChargerPublic(BaseModel):
     latitude: float
     longitude: float
     is_available: bool
+    photos: list[str] = Field(default_factory=list)
+
+    @field_validator("photos", mode="before")
+    @classmethod
+    def parse_photos(cls, value):
+        return _decode_photos(value)
 
 
 class ChargerHostView(ChargerPublic):
@@ -119,7 +172,13 @@ class BookingResponse(BaseModel):
     status: str
     exact_address: str | None = None
     arrival_instructions: str | None = None
+    charger_photos: list[str] = Field(default_factory=list)
     created_at: datetime
+
+    @field_validator("charger_photos", mode="before")
+    @classmethod
+    def parse_charger_photos(cls, value):
+        return _decode_photos(value)
 
 
 class AIChatRequest(BaseModel):
