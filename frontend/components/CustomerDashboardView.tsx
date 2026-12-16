@@ -8,7 +8,7 @@ import BookingModal from "@/components/BookingModal";
 import ChargerCard from "@/components/ChargerCard";
 import DashboardFrame from "@/components/DashboardFrame";
 import DashboardDataSkeletons from "@/components/DashboardDataSkeletons";
-import EvRoutePlanner, { EvPlannedRoute, RouteSummary } from "@/components/EvRoutePlanner";
+import EvRoutePlanner from "@/components/EvRoutePlanner";
 import GrokChatWidget from "@/components/GrokChatWidget";
 import LocationFilters from "@/components/LocationFilters";
 import { DashboardTab } from "@/components/Sidebar";
@@ -41,7 +41,6 @@ export default function CustomerDashboardView({ user }: { user: User }) {
   const [rangeKm, setRangeKm] = useState<number | null>(null);
   const [rangeInput, setRangeInput] = useState("15");
   const [navigationTarget, setNavigationTarget] = useState<Charger | null>(null);
-  const [plannedRoute, setPlannedRoute] = useState<EvPlannedRoute | null>(null);
   const [mapFocusRequest, setMapFocusRequest] = useState<{ chargerId: number; sequence: number } | null>(null);
   const mapFocusSequence = useRef(0);
   const [loading, setLoading] = useState(true);
@@ -160,7 +159,6 @@ export default function CustomerDashboardView({ user }: { user: User }) {
 
   const navigateToCharger = useCallback((charger: Charger) => {
     setNavigationTarget(charger);
-    setPlannedRoute(null);
     setTab("Find Chargers");
     if (!driverLocation) {
       setNotice("Allow location access to draw the in-app route from your current position. Turn-by-turn directions are also available from the station popup.");
@@ -182,7 +180,6 @@ export default function CustomerDashboardView({ user }: { user: User }) {
     mapFocusSequence.current += 1;
     setMapFocusRequest({ chargerId: charger.id, sequence: mapFocusSequence.current });
     setNavigationTarget(null);
-    setPlannedRoute(null);
     setTab("Find Chargers");
   }, []);
 
@@ -211,15 +208,6 @@ export default function CustomerDashboardView({ user }: { user: User }) {
   const acceptedCount = bookings.filter((booking) => booking.status === "Accepted").length;
   const completedCount = bookings.filter((booking) => booking.status === "Completed").length;
   const upcoming = bookings.filter((booking) => ["Pending", "Accepted"].includes(booking.status));
-  const mapChargers = useMemo(() => {
-    if (!plannedRoute) return filteredChargers;
-    const visibleIds = new Set(filteredChargers.map((charger) => charger.id));
-    return [
-      ...filteredChargers,
-      ...plannedRoute.stops.map((stop) => stop.charger).filter((charger) => !visibleIds.has(charger.id))
-    ];
-  }, [filteredChargers, plannedRoute]);
-
   if (loggingOut) return null;
 
   return (
@@ -234,8 +222,8 @@ export default function CustomerDashboardView({ user }: { user: User }) {
         onDismissBookingAlert={liveNotifications.clearAlert}
         onClearUnreadNotifications={liveNotifications.clearUnread}
       >
-        {error && <Notice kind="error" text={error} onClose={() => setError("")} />}
-        {notice && <Notice kind="success" text={notice} onClose={() => setNotice("")} />}
+        {tab !== "Plan Route" && error && <Notice kind="error" text={error} onClose={() => setError("")} />}
+        {tab !== "Plan Route" && notice && <Notice kind="success" text={notice} onClose={() => setNotice("")} />}
         {tab === "Home" && (
           <section className="space-y-8">
             <header className="relative overflow-hidden rounded-3xl border border-[#26372D] bg-[radial-gradient(ellipse_at_85%_10%,rgba(34,197,94,.20),transparent_35%),linear-gradient(115deg,#121A15,#0D1510)] px-6 py-9 sm:px-10 sm:py-12">
@@ -280,20 +268,6 @@ export default function CustomerDashboardView({ user }: { user: User }) {
         {tab === "Find Chargers" && (
           <section>
             <Heading eyebrow="DISCOVER YOUR NEXT CHARGE" title="Find chargers across Pakistan" description="Explore public drive-in stations and host-listed home chargers. Home charger pins are approximate; exact addresses remain private until a booking is accepted." />
-            <EvRoutePlanner
-              chargers={allChargers}
-              userLocation={driverLocation}
-              onRequestLocation={locateMe}
-              onPlan={(route) => {
-                setPlannedRoute(route);
-                setNavigationTarget(null);
-                setNotice("");
-              }}
-            />
-            {plannedRoute && <RouteSummary route={plannedRoute} />}
-            <p className="mb-5 rounded-xl border border-amber-300/20 bg-amber-300/[.04] px-4 py-3 text-xs leading-5 text-amber-100/90">
-              Public station points and sample tariffs are location references, not live operator confirmations. Verify the charger is installed, open, compatible, and accepting direct drive-ins before setting out.
-            </p>
             <div className="panel mb-5 grid gap-5 p-5 md:grid-cols-2 xl:grid-cols-3">
               <LocationFilters city={city} zone={zone} onCityChange={(value) => { setCity(value); setZone(""); }} onZoneChange={setZone} />
               <label className="text-xs font-medium text-[#AAB6AE]">Connector type<select className="field mt-2 py-2.5" value={connector} onChange={(event) => setConnector(event.target.value)}><option value="">Any connector</option>{CONNECTORS.map((item) => <option key={item}>{item}</option>)}</select></label>
@@ -387,7 +361,7 @@ export default function CustomerDashboardView({ user }: { user: User }) {
               <p className="w-full text-[11px] text-[#839087]">Public pins are exact site references · home pins use a 450 m privacy radius</p>
             </div>
             <ChargerMap
-              chargers={mapChargers}
+              chargers={filteredChargers}
               city={city}
               zone={zone}
               onBook={setSelectedCharger}
@@ -395,7 +369,6 @@ export default function CustomerDashboardView({ user }: { user: User }) {
               userLocation={driverLocation}
               rangeKm={driverLocation ? rangeKm : null}
               navigationTarget={navigationTarget}
-              plannedRoute={plannedRoute}
               focusRequest={mapFocusRequest}
               onUserLocationChange={setDriverLocation}
             />
@@ -415,6 +388,17 @@ export default function CustomerDashboardView({ user }: { user: User }) {
                 ? <div className="space-y-4">{bookings.map((booking) => <BookingCard key={booking.id} booking={booking} host={false} busy={busyId === booking.id} onOpen={() => setSelectedBooking(booking)} onUpdate={(status) => updateBooking(booking, status)} />)}</div>
                 : <EmptyState title="No bookings yet" text="Choose a city and find a home charger to get started." action="Find chargers" onAction={() => navigate("Find Chargers")} />}
           </section>
+        )}
+
+        {tab === "Plan Route" && (
+          <EvRoutePlanner
+            chargers={allChargers}
+            userLocation={driverLocation}
+            onRequestLocation={locateMe}
+            onUserLocationChange={setDriverLocation}
+            onBook={setSelectedCharger}
+            onNavigate={navigateToCharger}
+          />
         )}
 
         {tab === "Profile" && <Profile user={user} />}

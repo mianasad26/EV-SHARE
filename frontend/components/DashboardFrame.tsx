@@ -89,8 +89,10 @@ export default function DashboardFrame({
           {mobileMenu && <nav id="dashboard-mobile-navigation" className="mt-3 flex gap-2 overflow-x-auto pb-1 lg:hidden">{tabsForUser(user).map((tab) => <button key={tab} onClick={() => navigate(tab)} className={`whitespace-nowrap rounded-lg px-3 py-2 text-xs ${active === tab ? "bg-lime text-[#07120A]" : "bg-panel text-[#B5C0B9]"}`}>{tab}</button>)}<button onClick={() => { setMobileMenu(false); onLogout(); }} className="whitespace-nowrap rounded-lg bg-panel px-3 py-2 text-xs text-[#B5C0B9]">Log out</button></nav>}
         </header>
         {bookingAlert && <BookingNotificationBanner alert={bookingAlert} onDismiss={onDismissBookingAlert} />}
-        <main className="mx-auto max-w-[1500px] px-4 py-7 sm:px-7 sm:py-9 lg:px-10">
-          <NotificationPermissionBanner />
+        <main className={active === "Plan Route"
+          ? "h-[calc(100dvh-61px)] min-h-[560px] overflow-hidden"
+          : "mx-auto max-w-[1500px] px-4 py-7 sm:px-7 sm:py-9 lg:px-10"}>
+          {active !== "Plan Route" && <NotificationPermissionBanner />}
           {children}
         </main>
       </div>

@@ -37,12 +37,17 @@ a { color: inherit; text-decoration: none; }
 .mapboxgl-popup-tip { border-top-color: #131A17 !important; border-bottom-color: #131A17 !important; }
 .evshare-map-pin { position: relative; display: grid; width: 23px; height: 23px; place-items: center; border: 2px solid #0B0F0E; border-radius: 50% 50% 50% 4px; background: #22C55E; box-shadow: 0 0 0 5px rgb(34 197 94 / 20%), 0 5px 14px rgb(0 0 0 / 50%); cursor: pointer; transform: rotate(-45deg); }
 .evshare-map-pin-public { background: #38BDF8; box-shadow: 0 0 0 5px rgb(56 189 248 / 22%), 0 5px 14px rgb(0 0 0 / 50%); }
+.evshare-map-pin-corridor, .evshare-map-pin-corridor.evshare-map-pin-public { background: #22C55E; box-shadow: 0 0 0 5px rgb(34 197 94 / 24%), 0 5px 14px rgb(0 0 0 / 50%); }
 .evshare-map-pin-route-stop { background: #FBBF24; box-shadow: 0 0 0 8px rgb(251 191 36 / 30%), 0 5px 18px rgb(0 0 0 / 60%); }
 .evshare-map-pin-core { width: 6px; height: 6px; border-radius: 50%; background: #0B0F0E; }
+.evshare-map-pin-corridor .evshare-map-pin-core { display: grid; width: auto; height: auto; place-items: center; border-radius: 0; background: transparent; color: #07120A; font-size: 13px; font-weight: 900; line-height: 1; }
 .evshare-map-pin-label { position: absolute; top: 24px; left: 10px; z-index: 1; width: max-content; max-width: 180px; transform: rotate(45deg); transform-origin: top left; border: 1px solid rgb(255 255 255 / 15%); border-radius: 999px; background: rgb(11 15 14 / 94%); padding: 4px 7px; color: #DCE7DF; font-size: 9px; font-weight: 700; line-height: 1.2; white-space: nowrap; pointer-events: none; }
+.evshare-map-pin-corridor .evshare-map-pin-label { top: 20px; left: -5px; transform: none; max-width: 44px; padding: 2px 4px; font-size: 8px; text-align: center; }
 .evshare-map-pin-public .evshare-map-pin-label { color: #7DD3FC; }
 .evshare-map-pin-route-stop .evshare-map-pin-label { color: #FDE68A; }
 .evshare-route-stop-pin { width: 24px; height: 24px; border: 3px solid #0B0F0E; border-radius: 50%; background: #FBBF24; box-shadow: 0 0 0 9px rgb(251 191 36 / 28%), 0 0 22px rgb(251 191 36 / 70%); }
+.evshare-route-start-pin, .evshare-route-destination-pin { width: 18px; height: 18px; border: 3px solid #F4F7F5; border-radius: 50%; background: #22C55E; box-shadow: 0 0 0 7px rgb(34 197 94 / 28%), 0 0 18px rgb(34 197 94 / 75%); }
+.evshare-route-destination-pin { background: #38BDF8; box-shadow: 0 0 0 7px rgb(56 189 248 / 24%), 0 0 18px rgb(56 189 248 / 70%); }
 .evshare-map-popup { min-width: 190px; padding: 8px 2px 2px; }
 .evshare-map-popup h3 { margin: 0 18px 5px 0; font-size: 14px; font-weight: 700; }
 .evshare-map-popup p { margin: 4px 0; color: #9BA79F; font-size: 12px; line-height: 1.4; }

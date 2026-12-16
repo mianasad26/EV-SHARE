@@ -14,6 +14,18 @@ const MAPBOX_TOKEN = process.env.NEXT_PUBLIC_MAPBOX_TOKEN;
 const missingTokenMessage = "Add NEXT_PUBLIC_MAPBOX_TOKEN to the root .env or frontend/.env.local to enable the interactive map.";
 const unsupportedBrowserMessage = "This browser does not support the WebGL features required by Mapbox.";
 
+function refreshAfterMapIdle(map: mapboxgl.Map, refresh: () => void) {
+  const onIdle = () => {
+    if (!map.isStyleLoaded()) return;
+    map.off("idle", onIdle);
+    refresh();
+  };
+  map.on("idle", onIdle);
+  return () => {
+    map.off("idle", onIdle);
+  };
+}
+
 function privacyCircle(charger: Charger, center: [number, number]): Feature<Polygon> {
   const coordinates: [number, number][] = [];
   const radius = 450;
@@ -107,22 +119,63 @@ function MapFallback({
   onBook,
   onNavigate,
   userLocation,
-  reason
+  reason,
+  fullBleed,
+  plannedRoute,
+  displayCoordinates
 }: {
   chargers: Charger[];
   onBook: (charger: Charger) => void;
   onNavigate: (charger: Charger) => void;
   userLocation: Coordinates | null;
   reason: string;
+  fullBleed: boolean;
+  plannedRoute: EvPlannedRoute | null;
+  displayCoordinates: Map<number, [number, number]>;
 }) {
+  const fallbackWaypoints = plannedRoute
+    ? plannedRoute.corridor.length > 2
+      ? plannedRoute.corridor.map(([latitude, longitude]): [number, number] => [longitude, latitude])
+      : [
+        [plannedRoute.start[1], plannedRoute.start[0]] as [number, number],
+        ...plannedRoute.stops.map(({ charger }): [number, number] => displayCoordinates.get(charger.id) ?? [charger.longitude, charger.latitude]),
+        [plannedRoute.destination[1], plannedRoute.destination[0]] as [number, number]
+      ]
+    : [];
+  const longitudes = fallbackWaypoints.map(([longitude]) => longitude);
+  const latitudes = fallbackWaypoints.map(([, latitude]) => latitude);
+  const minLongitude = Math.min(...longitudes);
+  const maxLongitude = Math.max(...longitudes);
+  const minLatitude = Math.min(...latitudes);
+  const maxLatitude = Math.max(...latitudes);
+  const longitudeSpan = Math.max(maxLongitude - minLongitude, 0.05);
+  const latitudeSpan = Math.max(maxLatitude - minLatitude, 0.05);
+  const previewPoints = fallbackWaypoints.map(([longitude, latitude]) => {
+    const x = 70 + (longitude - minLongitude) / longitudeSpan * 860;
+    const y = 70 + (maxLatitude - latitude) / latitudeSpan * 460;
+    return [x, y] as [number, number];
+  });
+  const previewLine = previewPoints.map(([x, y]) => `${x},${y}`).join(" ");
   return (
-    <div className="panel flex min-h-[380px] flex-col justify-center p-6 sm:min-h-[440px]">
+    <div className={`flex h-full min-h-[360px] flex-col justify-center ${fullBleed ? "bg-[#0D120F] p-4" : "panel min-h-[380px] p-6 sm:min-h-[440px]"}`}>
       <div className="mx-auto max-w-lg text-center">
         <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-amber-400/10 text-amber-300"><AlertTriangle size={22} /></div>
         <h3 className="mt-4 text-lg font-bold">Map temporarily unavailable</h3>
         <p className="mt-2 text-sm leading-6 text-[#96A39A]">{reason} Your charger results are still available below.</p>
       </div>
-      {!!chargers.length && (
+      {fullBleed && plannedRoute && previewPoints.length > 1 && (
+        <div className="relative mx-auto mt-5 min-h-[180px] w-full max-w-4xl flex-1 overflow-hidden rounded-2xl border border-line bg-[#09100C]">
+          <div className="absolute left-4 top-4 z-10 rounded-lg border border-lime/20 bg-[#0B120D]/90 px-3 py-2 text-[10px] font-semibold text-lime">Approximate multi-waypoint route preview</div>
+          <svg viewBox="0 0 1000 600" preserveAspectRatio="none" role="img" aria-label="Approximate route polyline from start through charging stops to destination" className="absolute inset-0 h-full w-full">
+            <polyline points={previewLine} fill="none" stroke="#22C55E" strokeWidth="7" strokeLinecap="round" strokeLinejoin="round" />
+            {previewPoints.map(([x, y], index) => <circle key={`${x}-${y}-${index}`} cx={x} cy={y} r={index > 0 && index < previewPoints.length - 1 ? 12 : 15} fill={index === 0 ? "#22C55E" : index === previewPoints.length - 1 ? "#38BDF8" : "#FBBF24"} stroke="#F4F7F5" strokeWidth="4" />)}
+          </svg>
+          <div className="absolute bottom-4 left-4 right-4 flex flex-wrap justify-between gap-2 text-[10px] text-[#B9C4BC]">
+            <span>{plannedRoute.startLabel}</span><span>{plannedRoute.stops.map((stop) => stop.charger.title).join(" → ") || "No charging stops"}{plannedRoute.stops.length ? " → " : ""}{plannedRoute.destinationLabel}</span>
+          </div>
+        </div>
+      )}
+      {!fullBleed && !!chargers.length && (
         <div className="mx-auto mt-6 grid w-full max-w-3xl gap-2 sm:grid-cols-2">
           {chargers.slice(0, 4).map((charger) => (
             <div key={charger.id} className="rounded-xl border border-line bg-[#0D120F] p-3">
@@ -150,6 +203,7 @@ export default function ChargerMap({
   navigationTarget = null,
   plannedRoute = null,
   focusRequest = null,
+  fullBleed = false,
   onNavigate,
   onUserLocationChange
 }: {
@@ -162,6 +216,7 @@ export default function ChargerMap({
   navigationTarget?: Charger | null;
   plannedRoute?: EvPlannedRoute | null;
   focusRequest?: { chargerId: number; sequence: number } | null;
+  fullBleed?: boolean;
   onNavigate: (charger: Charger) => void;
   onUserLocationChange?: (location: Coordinates) => void;
 }) {
@@ -178,6 +233,7 @@ export default function ChargerMap({
   const lastFitUserLocationRef = useRef<Coordinates | null>(null);
   const lastFitAreaRef = useRef({ city: "", zone: "" });
   const [mapReady, setMapReady] = useState(false);
+  const [styleRevision, setStyleRevision] = useState(0);
   const [followingLiveLocation, setFollowingLiveLocation] = useState(false);
   const [locationError, setLocationError] = useState("");
   const [routeNotice, setRouteNotice] = useState("");
@@ -195,6 +251,7 @@ export default function ChargerMap({
     if (!container) return;
     if (!MAPBOX_TOKEN || !mapboxgl.supported()) return;
 
+    readyRef.current = false;
     let map: mapboxgl.Map;
     try {
       map = new mapboxgl.Map({
@@ -216,11 +273,13 @@ export default function ChargerMap({
       if (!readyRef.current) setMapError("Mapbox did not respond. Charger search and booking remain available.");
     }, 12_000);
     map.once("load", () => {
+      if (mapRef.current !== map) return;
       readyRef.current = true;
       window.clearTimeout(loadTimeout);
       setMapReady(true);
     });
     map.on("error", () => {
+      if (mapRef.current !== map) return;
       if (!readyRef.current) {
         window.clearTimeout(loadTimeout);
         setMapError("Mapbox could not load its map tiles. Charger search and booking remain available.");
@@ -229,6 +288,7 @@ export default function ChargerMap({
 
     return () => {
       window.clearTimeout(loadTimeout);
+      setMapReady(false);
       markersRef.current.forEach((marker) => marker.remove());
       markersRef.current = [];
       routeWaypointMarkersRef.current.forEach((marker) => marker.remove());
@@ -286,6 +346,7 @@ export default function ChargerMap({
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady) return;
+    if (!map.isStyleLoaded()) return refreshAfterMapIdle(map, () => setStyleRevision((revision) => revision + 1));
 
     const collection: FeatureCollection<Polygon> = {
       type: "FeatureCollection",
@@ -321,9 +382,10 @@ export default function ChargerMap({
       element.type = "button";
       const isPublic = charger.listingType === "public";
       const isRouteStop = plannedRoute?.stops.some((stop) => stop.charger.id === charger.id) ?? false;
-      element.className = `evshare-map-pin${isPublic ? " evshare-map-pin-public" : ""}${isRouteStop ? " evshare-map-pin-route-stop" : ""}`;
+      element.className = `evshare-map-pin${fullBleed ? " evshare-map-pin-corridor" : ""}${isPublic ? " evshare-map-pin-public" : ""}${isRouteStop ? " evshare-map-pin-route-stop" : ""}`;
       element.setAttribute("aria-label", `${isRouteStop ? "Recommended route stop: " : ""}${isPublic ? "Public Station" : "Home Charger"} ${charger.title} in ${charger.zone}, ${charger.city}`);
-      element.innerHTML = `<span class="evshare-map-pin-core"></span><span class="evshare-map-pin-label">${isPublic ? "Public Station • Direct Charge" : "Home Charger • Host Verified"}</span>`;
+      const pinBadge = fullBleed ? (isPublic ? "Public" : "Home") : (isPublic ? "Public Station • Direct Charge" : "Home Charger • Host Verified");
+      element.innerHTML = `<span class="evshare-map-pin-core">${fullBleed ? "⚡" : ""}</span><span class="evshare-map-pin-label">${pinBadge}</span>`;
 
       const popupContent = document.createElement("div");
       popupContent.className = "evshare-map-popup";
@@ -368,7 +430,7 @@ export default function ChargerMap({
       markerByChargerIdRef.current.set(charger.id, marker);
       return marker;
     });
-  }, [chargers, displayCoordinates, mapReady, onBook, onNavigate, userLocation, plannedRoute]);
+  }, [chargers, displayCoordinates, fullBleed, mapReady, onBook, onNavigate, userLocation, plannedRoute, styleRevision]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -376,10 +438,10 @@ export default function ChargerMap({
     const marker = markerByChargerIdRef.current.get(focusRequest.chargerId);
     if (!marker) return;
     const position = marker.getLngLat();
-    containerRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+    if (!fullBleed) containerRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
     map.flyTo({ center: [position.lng, position.lat], zoom: Math.max(map.getZoom(), 14), duration: 900 });
     if (marker.getPopup() && !marker.getPopup()?.isOpen()) marker.togglePopup();
-  }, [focusRequest, mapReady]);
+  }, [focusRequest, fullBleed, mapReady]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -405,6 +467,7 @@ export default function ChargerMap({
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady) return;
+    if (!map.isStyleLoaded()) return refreshAfterMapIdle(map, () => setStyleRevision((revision) => revision + 1));
     const feature: FeatureCollection<Polygon> = {
       type: "FeatureCollection",
       features: userLocation && rangeKm !== null ? [rangeCircle(userLocation, rangeKm * 0.72)] : []
@@ -426,7 +489,7 @@ export default function ChargerMap({
     } else {
       (map.getSource("ev-range") as mapboxgl.GeoJSONSource).setData(feature);
     }
-  }, [mapReady, rangeKm, userLocation]);
+  }, [mapReady, rangeKm, userLocation, styleRevision]);
 
   useEffect(() => {
     if (!followingLiveLocation) return;
@@ -434,6 +497,7 @@ export default function ChargerMap({
     const watchId = navigator.geolocation.watchPosition(
       ({ coords }) => {
         onUserLocationChange?.([coords.latitude, coords.longitude]);
+        if (fullBleed) mapRef.current?.easeTo({ center: [coords.longitude, coords.latitude], duration: 450 });
         setLocationError("");
       },
       (reason) => setLocationError(reason.code === reason.PERMISSION_DENIED
@@ -442,11 +506,12 @@ export default function ChargerMap({
       { enableHighAccuracy: true, maximumAge: 5_000, timeout: 15_000 }
     );
     return () => navigator.geolocation.clearWatch(watchId);
-  }, [followingLiveLocation, onUserLocationChange]);
+  }, [followingLiveLocation, fullBleed, onUserLocationChange]);
 
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady) return;
+    if (!map.isStyleLoaded()) return refreshAfterMapIdle(map, () => setStyleRevision((revision) => revision + 1));
     const emptyRoute: FeatureCollection<LineString> = { type: "FeatureCollection", features: [] };
     if (!map.getSource("navigation-route")) {
       map.addSource("navigation-route", { type: "geojson", data: emptyRoute });
@@ -455,7 +520,7 @@ export default function ChargerMap({
         type: "line",
         source: "navigation-route",
         layout: { "line-cap": "round", "line-join": "round" },
-        paint: { "line-color": "#38BDF8", "line-width": 5, "line-opacity": 0.9 }
+        paint: { "line-color": fullBleed ? "#22C55E" : "#38BDF8", "line-width": 5, "line-opacity": 0.9 }
       });
     }
     const requestId = ++routeRequestRef.current;
@@ -477,6 +542,8 @@ export default function ChargerMap({
 
     const updateRoute = (routeCoordinates: [number, number][]) => {
       if (requestId !== routeRequestRef.current) return;
+      const source = map.getSource("navigation-route") as mapboxgl.GeoJSONSource | undefined;
+      if (!source || !map.isStyleLoaded()) return;
       const route: FeatureCollection<LineString> = {
         type: "FeatureCollection",
         features: [{
@@ -485,7 +552,7 @@ export default function ChargerMap({
           geometry: { type: "LineString", coordinates: routeCoordinates }
         }]
       };
-      (map.getSource("navigation-route") as mapboxgl.GeoJSONSource).setData(route);
+      source.setData(route);
       const bounds = routeCoordinates.reduce(
         (value, coordinate) => value.extend(coordinate),
         new mapboxgl.LngLatBounds(routeCoordinates[0], routeCoordinates[0])
@@ -494,7 +561,7 @@ export default function ChargerMap({
     };
 
     routeWaypointMarkersRef.current.forEach((marker) => marker.remove());
-    routeWaypointMarkersRef.current = plannedRoute
+    const routeStopMarkers = plannedRoute
       ? plannedRoute.stops.map(({ charger }, index) => {
           const element = document.createElement("div");
           element.className = "evshare-route-stop-pin";
@@ -507,9 +574,24 @@ export default function ChargerMap({
             .addTo(map);
         })
       : [];
+    const routeEndpointMarkers = plannedRoute
+      ? [
+          { coordinates: [plannedRoute.start[1], plannedRoute.start[0]] as [number, number], label: `Start: ${plannedRoute.startLabel}`, className: "evshare-route-start-pin" },
+          { coordinates: [plannedRoute.destination[1], plannedRoute.destination[0]] as [number, number], label: `Destination: ${plannedRoute.destinationLabel}`, className: "evshare-route-destination-pin" }
+        ].map(({ coordinates, label, className }) => {
+          const element = document.createElement("div");
+          element.className = className;
+          element.setAttribute("aria-label", label);
+          const popup = new mapboxgl.Popup({ offset: 15, closeButton: false, className: "evshare-map-popup-shell" }).setText(label);
+          return new mapboxgl.Marker({ element, anchor: "center" }).setLngLat(coordinates).setPopup(popup).addTo(map);
+        })
+      : [];
+    routeWaypointMarkersRef.current = [...routeStopMarkers, ...routeEndpointMarkers];
 
     if (!MAPBOX_TOKEN) {
-      updateRoute(waypoints);
+      updateRoute(plannedRoute && plannedRoute.corridor.length > 2
+        ? plannedRoute.corridor.map(([latitude, longitude]): [number, number] => [longitude, latitude])
+        : waypoints);
       return;
     }
     const coordinates = waypoints.map(([longitude, latitude]) => `${longitude},${latitude}`).join(";");
@@ -524,17 +606,20 @@ export default function ChargerMap({
       setRouteNotice("");
     }).catch((reason: unknown) => {
       if (requestId !== routeRequestRef.current) return;
-      updateRoute(waypoints);
-      setRouteNotice(`${reason instanceof Error ? reason.message : "Mapbox directions are unavailable."} Showing a straight-line waypoint preview.`);
+      const fallbackRoute = plannedRoute && plannedRoute.corridor.length > 2
+        ? plannedRoute.corridor.map(([latitude, longitude]): [number, number] => [longitude, latitude])
+        : waypoints;
+      updateRoute(fallbackRoute);
+      setRouteNotice(`${reason instanceof Error ? reason.message : "Mapbox directions are unavailable."} Showing an approximate waypoint route.`);
     });
-  }, [mapReady, navigationTarget, navigationOrigin, plannedRoute, displayCoordinates]);
+  }, [mapReady, navigationTarget, navigationOrigin, plannedRoute, displayCoordinates, fullBleed, styleRevision]);
 
-  if (mapError) return <MapFallback chargers={chargers} onBook={onBook} onNavigate={onNavigate} userLocation={userLocation} reason={mapError} />;
+  if (mapError) return <MapFallback chargers={chargers} onBook={onBook} onNavigate={onNavigate} userLocation={userLocation} reason={mapError} fullBleed={fullBleed} plannedRoute={plannedRoute} displayCoordinates={displayCoordinates} />;
 
   return (
-    <div className="panel relative h-[380px] overflow-hidden p-1.5 sm:h-[520px]">
+    <div className={fullBleed ? "relative h-full min-h-[360px] w-full overflow-hidden" : "panel relative h-[380px] overflow-hidden p-1.5 sm:h-[520px]"}>
       {!mapReady && <div className="absolute inset-0 z-10 flex items-center justify-center bg-panel text-sm text-[#8C9991]">Loading Pakistan map…</div>}
-      <div ref={containerRef} className="h-full w-full rounded-xl" aria-label="Map of approximate EV charger locations across Pakistan" />
+      <div ref={containerRef} className={`h-full w-full ${fullBleed ? "" : "rounded-xl"}`} aria-label="Map of charger locations and the planned EV route" />
       {mapReady && <>
         <button type="button" className={`absolute right-4 top-4 z-10 rounded-lg border px-3 py-2 text-xs font-semibold shadow-lg ${followingLiveLocation ? "border-sky-300/50 bg-sky-950/90 text-sky-200" : "border-line bg-[#0B0F0E]/90 text-[#C2CCC5]"}`} onClick={() => {
           if (!followingLiveLocation && !navigator.geolocation) {
@@ -543,7 +628,7 @@ export default function ChargerMap({
           }
           setLocationError("");
           setFollowingLiveLocation((following) => !following);
-        }}>{followingLiveLocation ? "Stop Following Location" : "Follow Live Location"}</button>
+        }}>{followingLiveLocation ? (fullBleed ? "Stop GPS Follow" : "Stop Following Location") : (fullBleed ? "Live GPS Follow" : "Follow Live Location")}</button>
         <div className="pointer-events-none absolute bottom-4 left-4 z-10 flex items-center gap-2 rounded-lg border border-line bg-[#0B0F0E]/90 px-3 py-2 text-[11px] text-[#C2CCC5]"><MapPin size={13} className={userLocation ? "text-sky-400" : "text-lime"} />{userLocation ? "Blue pin: you are here" : "Approximate charger locations"} · home pins use 450 m privacy radius{rangeKm !== null && ` · ~${rangeKm} km driving reach`}</div>
         {(locationError || (routeNotice && (plannedRoute || navigationTarget))) && <div role="status" className="absolute bottom-16 right-4 z-10 max-w-sm rounded-lg border border-amber-300/30 bg-[#0B0F0E]/95 px-3 py-2 text-[11px] leading-5 text-amber-100">{locationError || routeNotice}</div>}
       </>}

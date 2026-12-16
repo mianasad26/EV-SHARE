@@ -1,12 +1,13 @@
 "use client";
 
-import { BatteryCharging, CalendarDays, Compass, Home, LogOut, MapPinned, UserRound, Wallet, Zap } from "lucide-react";
+import { BatteryCharging, CalendarDays, Compass, Home, LogOut, MapPinned, Route, UserRound, Wallet, Zap } from "lucide-react";
 import { User } from "@/lib/api";
 
 export type DashboardTab =
   | "Home"
   | "Find Chargers"
   | "My Bookings"
+  | "Plan Route"
   | "Host Overview"
   | "My Chargers"
   | "Booking Requests"
@@ -16,6 +17,7 @@ const icons = {
   Home,
   "Find Chargers": Compass,
   "My Bookings": CalendarDays,
+  "Plan Route": Route,
   "Host Overview": Wallet,
   "My Chargers": BatteryCharging,
   "Booking Requests": MapPinned,
@@ -25,7 +27,7 @@ const icons = {
 export function tabsForUser(user: User): DashboardTab[] {
   return user.role === "Host"
     ? ["Host Overview", "My Chargers", "Booking Requests", "Profile"]
-    : ["Home", "Find Chargers", "My Bookings", "Profile"];
+    : ["Home", "Find Chargers", "My Bookings", "Plan Route", "Profile"];
 }
 
 export default function Sidebar({
