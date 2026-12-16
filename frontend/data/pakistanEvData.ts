@@ -314,5 +314,91 @@ export const PAKISTAN_CITIES: Record<string, [latitude: number, longitude: numbe
   "Pindi Bhattian": [31.8961, 73.2722],
   Gojra: [31.1498, 72.6842],
   "Zahir Pir": [28.8526, 70.5423],
-  Nooriabad: [25.1896, 67.8078]
+  Nooriabad: [25.1896, 67.8078],
+  Chakri: [33.3812, 72.7177],
+  "Kallar Kahar": [32.7791, 72.7128],
+  Sahianwala: [31.5807, 73.0574],
+  Hakla: [33.6741, 72.5774],
+  Harro: [33.8125, 72.4741],
+  Rashakai: [34.0912, 72.0101]
 };
+
+export type PakistanHighwayWaypoint = {
+  cityKey: string;
+  label: string;
+  distanceKm: number;
+  roadName: string;
+  chargerHint?: string;
+};
+
+export type PakistanHighwayCorridor = {
+  id: string;
+  waypoints: PakistanHighwayWaypoint[];
+};
+
+export const PAKISTAN_HIGHWAY_CORRIDORS: PakistanHighwayCorridor[] = [
+  {
+    id: "m2-lahore-islamabad-murree",
+    waypoints: [
+      { cityKey: "Lahore", label: "Lahore", distanceKm: 0, roadName: "" },
+      { cityKey: "Sheikhupura", label: "M-2 Sheikhupura", distanceKm: 45, roadName: "M-2 Motorway", chargerHint: "Sheikhupura" },
+      { cityKey: "Hafizabad", label: "Sukheki Service Area", distanceKm: 115, roadName: "M-2 Motorway", chargerHint: "Sukheki" },
+      { cityKey: "Sargodha", label: "Sial Service Area", distanceKm: 165, roadName: "M-2 Motorway", chargerHint: "Sial Service Area" },
+      { cityKey: "Bhera", label: "Bhera Service Area", distanceKm: 215, roadName: "M-2 Motorway", chargerHint: "Bhera Service Area" },
+      { cityKey: "Kallar Kahar", label: "Kallar Kahar", distanceKm: 265, roadName: "M-2 Motorway", chargerHint: "Kallar Kahar" },
+      { cityKey: "Chakri", label: "Chakri Service Area", distanceKm: 325, roadName: "M-2 Motorway", chargerHint: "Chakri" },
+      { cityKey: "Rawalpindi", label: "Rawalpindi", distanceKm: 350, roadName: "M-2 Motorway" },
+      { cityKey: "Islamabad", label: "Islamabad", distanceKm: 375, roadName: "M-2 Motorway" },
+      { cityKey: "Murree", label: "Murree", distanceKm: 440, roadName: "Murree Expressway" }
+    ]
+  },
+  {
+    id: "m3-m4-lahore-multan",
+    waypoints: [
+      { cityKey: "Lahore", label: "Lahore", distanceKm: 0, roadName: "" },
+      { cityKey: "Sheikhupura", label: "Sheikhupura", distanceKm: 45, roadName: "M-3 Motorway" },
+      { cityKey: "Sahianwala", label: "Sahianwala Interchange", distanceKm: 125, roadName: "M-3 Motorway", chargerHint: "Sahianwala" },
+      { cityKey: "Faisalabad", label: "Faisalabad", distanceKm: 155, roadName: "M-4 Motorway" },
+      { cityKey: "Gojra", label: "Gojra Interchange", distanceKm: 210, roadName: "M-4 Motorway", chargerHint: "Gojra" },
+      { cityKey: "Multan", label: "Multan", distanceKm: 345, roadName: "M-4 Motorway" }
+    ]
+  },
+  {
+    id: "m1-islamabad-peshawar",
+    waypoints: [
+      { cityKey: "Islamabad", label: "Islamabad", distanceKm: 0, roadName: "" },
+      { cityKey: "Hakla", label: "Hakla Service Area", distanceKm: 45, roadName: "M-1 Motorway", chargerHint: "Hakla" },
+      { cityKey: "Harro", label: "Harro Rest Area", distanceKm: 75, roadName: "M-1 Motorway", chargerHint: "Harro" },
+      { cityKey: "Rashakai", label: "Rashakai Service Area", distanceKm: 135, roadName: "M-1 Motorway", chargerHint: "Rashakai" },
+      { cityKey: "Peshawar", label: "Peshawar", distanceKm: 180, roadName: "M-1 Motorway" }
+    ]
+  },
+  {
+    id: "gt-m11-lahore-sialkot",
+    waypoints: [
+      { cityKey: "Lahore", label: "Lahore", distanceKm: 0, roadName: "" },
+      { cityKey: "Gujranwala", label: "Gujranwala", distanceKm: 75, roadName: "GT Road N-5", chargerHint: "Gujranwala" },
+      { cityKey: "Sialkot", label: "Sialkot", distanceKm: 125, roadName: "M-11 Motorway", chargerHint: "Sialkot" }
+    ]
+  },
+  {
+    id: "m5-m9-multan-karachi",
+    waypoints: [
+      { cityKey: "Multan", label: "Multan", distanceKm: 0, roadName: "" },
+      { cityKey: "Bahawalpur", label: "Bahawalpur", distanceKm: 100, roadName: "M-5 Motorway", chargerHint: "Bahawalpur" },
+      { cityKey: "Rahim Yar Khan", label: "Rahim Yar Khan", distanceKm: 290, roadName: "M-5 Motorway", chargerHint: "Rahim Yar Khan" },
+      { cityKey: "Sukkur", label: "Sukkur", distanceKm: 470, roadName: "M-5 Motorway", chargerHint: "Sukkur" },
+      { cityKey: "Moro", label: "Moro", distanceKm: 630, roadName: "N-5 National Highway", chargerHint: "Moro" },
+      { cityKey: "Hyderabad", label: "Hyderabad", distanceKm: 790, roadName: "N-5 National Highway", chargerHint: "Hyderabad" },
+      { cityKey: "Nooriabad", label: "Nooriabad M-9", distanceKm: 860, roadName: "M-9 Motorway", chargerHint: "Nooriabad" },
+      { cityKey: "Karachi", label: "Karachi", distanceKm: 940, roadName: "M-9 Motorway" }
+    ]
+  },
+  {
+    id: "n65-sukkur-quetta",
+    waypoints: [
+      { cityKey: "Sukkur", label: "Sukkur", distanceKm: 0, roadName: "" },
+      { cityKey: "Quetta", label: "Quetta", distanceKm: 385, roadName: "N-65 National Highway" }
+    ]
+  }
+];
