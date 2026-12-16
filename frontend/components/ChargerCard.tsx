@@ -11,6 +11,7 @@ export default function ChargerCard({
   canBook = true,
   distanceKm,
   onNavigate,
+  onGoogleMaps,
   onFocusOnMap
 }: {
   charger: Charger;
@@ -18,8 +19,10 @@ export default function ChargerCard({
   canBook?: boolean;
   distanceKm?: number;
   onNavigate?: (charger: Charger) => void;
+  onGoogleMaps?: (charger: Charger) => void;
   onFocusOnMap?: (charger: Charger) => void;
 }) {
+  const isPublic = charger.listingType === "public";
   function handleCardKeyDown(event: KeyboardEvent<HTMLElement>) {
     if (!onFocusOnMap || event.target !== event.currentTarget || (event.key !== "Enter" && event.key !== " ")) return;
     event.preventDefault();
@@ -56,6 +59,9 @@ export default function ChargerCard({
         <span className={`rounded-full px-3 py-1 text-[11px] font-semibold ${charger.is_available ? "bg-lime/10 text-lime" : "bg-amber-400/10 text-amber-300"}`}>{charger.is_available ? "Available" : "Paused"}</span>
       </div>
       <h3 className="text-base font-semibold leading-snug">{charger.title}</h3>
+      <span className={`mt-2 inline-flex w-fit rounded-full border px-2.5 py-1 text-[10px] font-bold ${isPublic ? "border-sky-300/25 bg-sky-400/10 text-sky-200" : "border-emerald-300/25 bg-emerald-400/10 text-emerald-200"}`}>
+        {isPublic ? "Public Station • Direct Charge" : "Home Charger • Host Verified"}
+      </span>
       <p className="mt-1 flex items-center gap-1.5 text-xs text-[#94A19A]"><MapPin size={13} />{charger.zone}, {charger.city}</p>
       {distanceKm !== undefined && <p className="mt-1 text-xs font-semibold text-sky-300">{distanceKm.toFixed(1)} km away</p>}
       {onFocusOnMap && <p className="mt-1 text-[10px] text-[#829087]">Select this card to show its pin on the map</p>}
@@ -67,9 +73,11 @@ export default function ChargerCard({
           <p className="flex shrink-0 items-center gap-1 text-xs"><Star size={13} className="fill-amber-400 text-amber-400" />{charger.rating.toFixed(1)} <span className="text-[#829087]">({charger.reviews})</span></p>
         </div>
       </div>
-      <div className={`mt-4 grid gap-2 ${onNavigate ? "grid-cols-2" : "grid-cols-1"}`}>
-        <button type="button" className="secondary-button justify-center group-hover:border-lime/30 group-hover:text-lime disabled:cursor-not-allowed disabled:opacity-60" disabled={!canBook} onClick={(event) => { event.stopPropagation(); onBook(charger); }}>{canBook ? "View Details & Book" : "For customer bookings"}</button>
-        {onNavigate && <button type="button" className="secondary-button justify-center border-sky-500/30 text-sky-300 hover:border-sky-400/60 hover:text-sky-200" onClick={(event) => { event.stopPropagation(); onNavigate(charger); }}><Navigation size={14} />Navigate</button>}
+      <div className={`mt-4 grid gap-2 ${isPublic && onGoogleMaps ? "grid-cols-2" : "grid-cols-1"}`}>
+        {isPublic
+          ? <button type="button" className="secondary-button justify-center border-sky-500/30 text-sky-300 hover:border-sky-400/60 hover:text-sky-200" onClick={(event) => { event.stopPropagation(); onNavigate?.(charger); }}><Navigation size={14} />Navigate & Charge</button>
+          : <button type="button" className="secondary-button justify-center group-hover:border-lime/30 group-hover:text-lime disabled:cursor-not-allowed disabled:opacity-60" disabled={!canBook} onClick={(event) => { event.stopPropagation(); onBook(charger); }}>{canBook ? "Request Booking" : "For customer bookings"}</button>}
+        {isPublic && onGoogleMaps && <button type="button" className="secondary-button justify-center border-sky-500/30 text-sky-300 hover:border-sky-400/60 hover:text-sky-200" onClick={(event) => { event.stopPropagation(); onGoogleMaps(charger); }}><Navigation size={14} />Google Maps</button>}
       </div>
     </article>
   );

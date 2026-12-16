@@ -7,18 +7,19 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { cityCoordinates, zoneCoordinates } from "@/lib/locations";
 import { Charger } from "@/lib/api";
 import { Coordinates, drivingDistanceKm } from "@/lib/geo";
+import type { EvPlannedRoute } from "@/components/EvRoutePlanner";
 
 const PAKISTAN_CENTER: [number, number] = [69.3451, 30.3753];
 const MAPBOX_TOKEN = process.env.NEXT_PUBLIC_MAPBOX_TOKEN;
 const missingTokenMessage = "Add NEXT_PUBLIC_MAPBOX_TOKEN to the root .env or frontend/.env.local to enable the interactive map.";
 const unsupportedBrowserMessage = "This browser does not support the WebGL features required by Mapbox.";
 
-function privacyCircle(charger: Charger): Feature<Polygon> {
+function privacyCircle(charger: Charger, center: [number, number]): Feature<Polygon> {
   const coordinates: [number, number][] = [];
   const radius = 450;
   const earthRadius = 6_371_000;
-  const latitude = charger.latitude * Math.PI / 180;
-  const longitude = charger.longitude * Math.PI / 180;
+  const latitude = center[1] * Math.PI / 180;
+  const longitude = center[0] * Math.PI / 180;
   const angularDistance = radius / earthRadius;
 
   for (let bearing = 0; bearing <= 360; bearing += 8) {
@@ -82,13 +83,13 @@ function spreadNearbyChargers(chargers: Charger[]): Map<number, [number, number]
     const centerLatitude = group.reduce((sum, charger) => sum + charger.latitude, 0) / group.length;
     const centerLongitude = group.reduce((sum, charger) => sum + charger.longitude, 0) / group.length;
     group.forEach((charger, index) => {
-      if (group.length === 1) {
+      if (charger.listingType === "public") {
         coordinates.set(charger.id, [charger.longitude, charger.latitude]);
         return;
       }
 
-      const angle = index * Math.PI * (3 - Math.sqrt(5));
-      const radiusMeters = Math.min(120, 60 + index * 12);
+      const angle = (Math.abs(charger.id) + index) * Math.PI * (3 - Math.sqrt(5));
+      const radiusMeters = group.length === 1 ? 250 : Math.min(360, 180 + index * 24);
       const eastMeters = Math.cos(angle) * radiusMeters;
       const northMeters = Math.sin(angle) * radiusMeters;
       const longitudeScale = 111_320 * Math.cos(centerLatitude * Math.PI / 180);
@@ -125,11 +126,12 @@ function MapFallback({
         <div className="mx-auto mt-6 grid w-full max-w-3xl gap-2 sm:grid-cols-2">
           {chargers.slice(0, 4).map((charger) => (
             <div key={charger.id} className="rounded-xl border border-line bg-[#0D120F] p-3">
-              <button onClick={() => onBook(charger)} className="w-full text-left hover:text-lime">
+              <button onClick={() => charger.listingType === "public" ? onNavigate(charger) : onBook(charger)} className="w-full text-left hover:text-lime">
+                <span className={`mb-1 inline-flex rounded-full px-2 py-1 text-[9px] font-bold ${charger.listingType === "public" ? "bg-sky-400/10 text-sky-200" : "bg-emerald-400/10 text-emerald-200"}`}>{charger.listingType === "public" ? "Public Station • Direct Charge" : "Home Charger • Host Verified"}</span>
                 <span className="block truncate text-sm font-semibold">{charger.title}</span>
                 <span className="mt-1 block text-xs text-[#8F9C94]">{charger.zone}, {charger.city} · PKR {charger.price_per_kwh}/kWh{userLocation && ` · ${drivingDistanceKm(userLocation, [charger.latitude, charger.longitude]).toFixed(1)} km away`}</span>
               </button>
-              <button onClick={() => onNavigate(charger)} className="secondary-button mt-2 w-full justify-center py-2 text-xs"><Navigation size={13} />Navigate</button>
+              {charger.listingType === "public" && <button onClick={() => onNavigate(charger)} className="secondary-button mt-2 w-full justify-center py-2 text-xs"><Navigation size={13} />Navigate & Charge</button>}
             </div>
           ))}
         </div>
@@ -146,8 +148,10 @@ export default function ChargerMap({
   userLocation = null,
   rangeKm = null,
   navigationTarget = null,
+  plannedRoute = null,
   focusRequest = null,
-  onNavigate
+  onNavigate,
+  onUserLocationChange
 }: {
   chargers: Charger[];
   city: string;
@@ -156,14 +160,17 @@ export default function ChargerMap({
   userLocation?: Coordinates | null;
   rangeKm?: number | null;
   navigationTarget?: Charger | null;
+  plannedRoute?: EvPlannedRoute | null;
   focusRequest?: { chargerId: number; sequence: number } | null;
   onNavigate: (charger: Charger) => void;
+  onUserLocationChange?: (location: Coordinates) => void;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<mapboxgl.Map | null>(null);
   const markersRef = useRef<mapboxgl.Marker[]>([]);
   const markerByChargerIdRef = useRef<Map<number, mapboxgl.Marker>>(new Map());
   const userMarkerRef = useRef<mapboxgl.Marker | null>(null);
+  const routeWaypointMarkersRef = useRef<mapboxgl.Marker[]>([]);
   const routeRequestRef = useRef(0);
   const readyRef = useRef(false);
   const hasFittedInitialViewRef = useRef(false);
@@ -171,12 +178,16 @@ export default function ChargerMap({
   const lastFitUserLocationRef = useRef<Coordinates | null>(null);
   const lastFitAreaRef = useRef({ city: "", zone: "" });
   const [mapReady, setMapReady] = useState(false);
+  const [followingLiveLocation, setFollowingLiveLocation] = useState(false);
+  const [locationError, setLocationError] = useState("");
+  const [routeNotice, setRouteNotice] = useState("");
   const [mapError, setMapError] = useState(
     !MAPBOX_TOKEN ? missingTokenMessage
       : typeof window !== "undefined" && !mapboxgl.supported() ? unsupportedBrowserMessage
         : ""
   );
   const displayCoordinates = useMemo(() => spreadNearbyChargers(chargers), [chargers]);
+  const navigationOrigin = navigationTarget && !plannedRoute ? userLocation : null;
 
   useEffect(() => {
     const markerByChargerId = markerByChargerIdRef.current;
@@ -220,6 +231,8 @@ export default function ChargerMap({
       window.clearTimeout(loadTimeout);
       markersRef.current.forEach((marker) => marker.remove());
       markersRef.current = [];
+      routeWaypointMarkersRef.current.forEach((marker) => marker.remove());
+      routeWaypointMarkersRef.current = [];
       markerByChargerId.clear();
       userMarkerRef.current?.remove();
       userMarkerRef.current = null;
@@ -276,7 +289,12 @@ export default function ChargerMap({
 
     const collection: FeatureCollection<Polygon> = {
       type: "FeatureCollection",
-      features: chargers.map(privacyCircle)
+      features: chargers
+        .filter((charger) => charger.listingType !== "public")
+        .flatMap((charger) => {
+          const center = displayCoordinates.get(charger.id);
+          return center ? [privacyCircle(charger, center)] : [];
+        })
     };
     if (!map.getSource("charger-privacy-radii")) {
       map.addSource("charger-privacy-radii", { type: "geojson", data: collection });
@@ -301,9 +319,11 @@ export default function ChargerMap({
     markersRef.current = chargers.map((charger) => {
       const element = document.createElement("button");
       element.type = "button";
-      element.className = "evshare-map-pin";
-      element.setAttribute("aria-label", `View ${charger.title} in ${charger.zone}, ${charger.city}`);
-      element.innerHTML = '<span class="evshare-map-pin-core"></span>';
+      const isPublic = charger.listingType === "public";
+      const isRouteStop = plannedRoute?.stops.some((stop) => stop.charger.id === charger.id) ?? false;
+      element.className = `evshare-map-pin${isPublic ? " evshare-map-pin-public" : ""}${isRouteStop ? " evshare-map-pin-route-stop" : ""}`;
+      element.setAttribute("aria-label", `${isRouteStop ? "Recommended route stop: " : ""}${isPublic ? "Public Station" : "Home Charger"} ${charger.title} in ${charger.zone}, ${charger.city}`);
+      element.innerHTML = `<span class="evshare-map-pin-core"></span><span class="evshare-map-pin-label">${isPublic ? "Public Station • Direct Charge" : "Home Charger • Host Verified"}</span>`;
 
       const popupContent = document.createElement("div");
       popupContent.className = "evshare-map-popup";
@@ -313,6 +333,9 @@ export default function ChargerMap({
       area.textContent = `${charger.zone}, ${charger.city}`;
       const details = document.createElement("p");
       details.textContent = `${charger.connector_type} · ${charger.power_kw} kW · PKR ${charger.price_per_kwh}/kWh`;
+      const listingBadge = document.createElement("p");
+      listingBadge.className = isPublic ? "evshare-map-popup-public-badge" : "evshare-map-popup-home-badge";
+      listingBadge.textContent = isPublic ? "Public Station • Direct Charge" : "Home Charger • Host Verified";
       if (userLocation) {
         const distance = document.createElement("p");
         distance.className = "evshare-map-popup-distance";
@@ -322,14 +345,19 @@ export default function ChargerMap({
       const bookingButton = document.createElement("button");
       bookingButton.type = "button";
       bookingButton.className = "evshare-map-popup-action";
-      bookingButton.textContent = "View Details & Book";
-      bookingButton.addEventListener("click", () => onBook(charger));
+      bookingButton.textContent = isPublic ? "Navigate & Charge" : "Request Booking";
+      bookingButton.addEventListener("click", () => isPublic ? onNavigate(charger) : onBook(charger));
       const navigationButton = document.createElement("button");
       navigationButton.type = "button";
       navigationButton.className = "evshare-map-popup-nav";
-      navigationButton.textContent = "Navigate";
-      navigationButton.addEventListener("click", () => onNavigate(charger));
-      popupContent.append(title, area, details, bookingButton, navigationButton);
+      navigationButton.textContent = "Open Google Maps";
+      navigationButton.addEventListener("click", () => {
+        const directions = new URLSearchParams({ api: "1", destination: `${charger.latitude},${charger.longitude}`, travelmode: "driving" });
+        if (userLocation) directions.set("origin", `${userLocation[0]},${userLocation[1]}`);
+        window.open(`https://www.google.com/maps/dir/?${directions.toString()}`, "_blank", "noopener,noreferrer");
+      });
+      popupContent.append(title, area, listingBadge, details, bookingButton);
+      if (isPublic) popupContent.append(navigationButton);
 
       const popup = new mapboxgl.Popup({ offset: 18, closeButton: true, maxWidth: "280px", className: "evshare-map-popup-shell" })
         .setDOMContent(popupContent);
@@ -340,7 +368,7 @@ export default function ChargerMap({
       markerByChargerIdRef.current.set(charger.id, marker);
       return marker;
     });
-  }, [chargers, displayCoordinates, mapReady, onBook, onNavigate, userLocation]);
+  }, [chargers, displayCoordinates, mapReady, onBook, onNavigate, userLocation, plannedRoute]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -401,6 +429,22 @@ export default function ChargerMap({
   }, [mapReady, rangeKm, userLocation]);
 
   useEffect(() => {
+    if (!followingLiveLocation) return;
+    if (!navigator.geolocation) return;
+    const watchId = navigator.geolocation.watchPosition(
+      ({ coords }) => {
+        onUserLocationChange?.([coords.latitude, coords.longitude]);
+        setLocationError("");
+      },
+      (reason) => setLocationError(reason.code === reason.PERMISSION_DENIED
+        ? "Location permission was denied. Allow access in browser settings."
+        : "Unable to update live location. Check device location settings."),
+      { enableHighAccuracy: true, maximumAge: 5_000, timeout: 15_000 }
+    );
+    return () => navigator.geolocation.clearWatch(watchId);
+  }, [followingLiveLocation, onUserLocationChange]);
+
+  useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady) return;
     const emptyRoute: FeatureCollection<LineString> = { type: "FeatureCollection", features: [] };
@@ -415,20 +459,24 @@ export default function ChargerMap({
       });
     }
     const requestId = ++routeRequestRef.current;
-    if (!navigationTarget || !userLocation || !MAPBOX_TOKEN) {
+    const waypoints: [number, number][] = plannedRoute
+      ? [
+          [plannedRoute.start[1], plannedRoute.start[0]],
+          ...plannedRoute.stops.map(({ charger }): [number, number] => displayCoordinates.get(charger.id) ?? [charger.longitude, charger.latitude]),
+          [plannedRoute.destination[1], plannedRoute.destination[0]]
+        ]
+        : navigationTarget && navigationOrigin
+          ? [[navigationOrigin[1], navigationOrigin[0]], [navigationTarget.longitude, navigationTarget.latitude]]
+        : [];
+    if (!waypoints.length) {
       (map.getSource("navigation-route") as mapboxgl.GeoJSONSource).setData(emptyRoute);
+      routeWaypointMarkersRef.current.forEach((marker) => marker.remove());
+      routeWaypointMarkersRef.current = [];
       return;
     }
 
-    const coordinates = `${userLocation[1]},${userLocation[0]};${navigationTarget.longitude},${navigationTarget.latitude}`;
-    const url = `https://api.mapbox.com/directions/v5/mapbox/driving/${coordinates}?geometries=geojson&overview=full&access_token=${encodeURIComponent(MAPBOX_TOKEN)}`;
-    fetch(url).then(async (response) => {
-      if (!response.ok) throw new Error(`Directions request failed (${response.status}).`);
-      return response.json() as Promise<{ routes?: Array<{ geometry?: { coordinates?: [number, number][] } }> }>;
-    }).then((data) => {
+    const updateRoute = (routeCoordinates: [number, number][]) => {
       if (requestId !== routeRequestRef.current) return;
-      const routeCoordinates = data.routes?.[0]?.geometry?.coordinates;
-      if (!routeCoordinates?.length) throw new Error("No driving route was returned.");
       const route: FeatureCollection<LineString> = {
         type: "FeatureCollection",
         features: [{
@@ -443,12 +491,43 @@ export default function ChargerMap({
         new mapboxgl.LngLatBounds(routeCoordinates[0], routeCoordinates[0])
       );
       map.fitBounds(bounds, { padding: 72, maxZoom: 14, duration: 900 });
-    }).catch(() => {
-      if (requestId === routeRequestRef.current) {
-        (map.getSource("navigation-route") as mapboxgl.GeoJSONSource).setData(emptyRoute);
-      }
+    };
+
+    routeWaypointMarkersRef.current.forEach((marker) => marker.remove());
+    routeWaypointMarkersRef.current = plannedRoute
+      ? plannedRoute.stops.map(({ charger }, index) => {
+          const element = document.createElement("div");
+          element.className = "evshare-route-stop-pin";
+          element.setAttribute("aria-label", `Recommended charging stop ${index + 1}: ${charger.title}`);
+          const popup = new mapboxgl.Popup({ offset: 15, closeButton: false, className: "evshare-map-popup-shell" })
+            .setText(`Stop ${index + 1}: ${charger.title} · ${charger.power_kw} kW`);
+          return new mapboxgl.Marker({ element, anchor: "center" })
+            .setLngLat(displayCoordinates.get(charger.id) ?? [charger.longitude, charger.latitude])
+            .setPopup(popup)
+            .addTo(map);
+        })
+      : [];
+
+    if (!MAPBOX_TOKEN) {
+      updateRoute(waypoints);
+      return;
+    }
+    const coordinates = waypoints.map(([longitude, latitude]) => `${longitude},${latitude}`).join(";");
+    const url = `https://api.mapbox.com/directions/v5/mapbox/driving/${coordinates}?geometries=geojson&overview=full&access_token=${encodeURIComponent(MAPBOX_TOKEN)}`;
+    fetch(url).then(async (response) => {
+      if (!response.ok) throw new Error(`Directions request failed (${response.status}).`);
+      return response.json() as Promise<{ routes?: Array<{ geometry?: { coordinates?: [number, number][] } }> }>;
+    }).then((data) => {
+      const routeCoordinates = data.routes?.[0]?.geometry?.coordinates;
+      if (!routeCoordinates?.length) throw new Error("No driving route was returned.");
+      updateRoute(routeCoordinates);
+      setRouteNotice("");
+    }).catch((reason: unknown) => {
+      if (requestId !== routeRequestRef.current) return;
+      updateRoute(waypoints);
+      setRouteNotice(`${reason instanceof Error ? reason.message : "Mapbox directions are unavailable."} Showing a straight-line waypoint preview.`);
     });
-  }, [mapReady, navigationTarget, userLocation]);
+  }, [mapReady, navigationTarget, navigationOrigin, plannedRoute, displayCoordinates]);
 
   if (mapError) return <MapFallback chargers={chargers} onBook={onBook} onNavigate={onNavigate} userLocation={userLocation} reason={mapError} />;
 
@@ -456,7 +535,18 @@ export default function ChargerMap({
     <div className="panel relative h-[380px] overflow-hidden p-1.5 sm:h-[520px]">
       {!mapReady && <div className="absolute inset-0 z-10 flex items-center justify-center bg-panel text-sm text-[#8C9991]">Loading Pakistan map…</div>}
       <div ref={containerRef} className="h-full w-full rounded-xl" aria-label="Map of approximate EV charger locations across Pakistan" />
-      {mapReady && <div className="pointer-events-none absolute bottom-4 left-4 z-10 flex items-center gap-2 rounded-lg border border-line bg-[#0B0F0E]/90 px-3 py-2 text-[11px] text-[#C2CCC5]"><MapPin size={13} className={userLocation ? "text-sky-400" : "text-lime"} />{userLocation ? "Blue pin: you are here" : "Approximate charger locations"} · 450 m privacy radius{rangeKm !== null && ` · ~${rangeKm} km driving reach`}</div>}
+      {mapReady && <>
+        <button type="button" className={`absolute right-4 top-4 z-10 rounded-lg border px-3 py-2 text-xs font-semibold shadow-lg ${followingLiveLocation ? "border-sky-300/50 bg-sky-950/90 text-sky-200" : "border-line bg-[#0B0F0E]/90 text-[#C2CCC5]"}`} onClick={() => {
+          if (!followingLiveLocation && !navigator.geolocation) {
+            setLocationError("Live location is not supported by this browser.");
+            return;
+          }
+          setLocationError("");
+          setFollowingLiveLocation((following) => !following);
+        }}>{followingLiveLocation ? "Stop Following Location" : "Follow Live Location"}</button>
+        <div className="pointer-events-none absolute bottom-4 left-4 z-10 flex items-center gap-2 rounded-lg border border-line bg-[#0B0F0E]/90 px-3 py-2 text-[11px] text-[#C2CCC5]"><MapPin size={13} className={userLocation ? "text-sky-400" : "text-lime"} />{userLocation ? "Blue pin: you are here" : "Approximate charger locations"} · home pins use 450 m privacy radius{rangeKm !== null && ` · ~${rangeKm} km driving reach`}</div>
+        {(locationError || (routeNotice && (plannedRoute || navigationTarget))) && <div role="status" className="absolute bottom-16 right-4 z-10 max-w-sm rounded-lg border border-amber-300/30 bg-[#0B0F0E]/95 px-3 py-2 text-[11px] leading-5 text-amber-100">{locationError || routeNotice}</div>}
+      </>}
     </div>
   );
 }

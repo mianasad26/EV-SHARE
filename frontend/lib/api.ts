@@ -50,6 +50,7 @@ function formatApiErrorDetail(detail: unknown): string | undefined {
 
 export type Charger = {
   id: number;
+  listingType?: "public" | "home";
   title: string;
   city: string;
   area: string;
