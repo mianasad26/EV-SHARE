@@ -303,8 +303,11 @@ function buildHighwayRoute(
 }
 
 function connectorMatches(charger: Charger, vehicle: PakistanEvModel) {
-  return charger.connector_type === vehicle.connector
-    || (vehicle.connector === "CCS2" && charger.connector_type === "Type 2");
+  return (
+    charger.connector_type === vehicle.connector ||
+    (vehicle.connector === "CCS2" && charger.connector_type === "Type 2") ||
+    (vehicle.connector === "Type 2" && charger.connector_type === "CCS2")
+  );
 }
 
 function routeChargingCandidates(
@@ -313,23 +316,41 @@ function routeChargingCandidates(
   vehicle: PakistanEvModel
 ): ChargingCandidate[] {
   const candidates: ChargingCandidate[] = [];
+  const publicChargers = chargers.filter(
+    (charger) => charger.listingType === "public" && connectorMatches(charger, vehicle)
+  );
+
   for (const segment of segments) {
-    if (!segment.chargerHint) continue;
-    const hint = segment.chargerHint.toLowerCase();
-    const matches = chargers
-      .filter((charger) => charger.listingType === "public"
-        && connectorMatches(charger, vehicle)
-        && charger.title.toLowerCase().includes(hint))
-      .sort((left, right) => right.power_kw - left.power_kw);
-    const charger = matches[0];
-    if (!charger || candidates.some((candidate) => candidate.charger.id === charger.id)) continue;
+    const hubCoords = PAKISTAN_CITIES[segment.toCityKey];
+    const hint = segment.chargerHint?.toLowerCase();
+
+    const matches = publicChargers
+      .map((charger) => {
+        const distToHub = hubCoords
+          ? distanceKm(hubCoords, [charger.latitude, charger.longitude])
+          : Number.POSITIVE_INFINITY;
+        const hintMatch = Boolean(hint && charger.title.toLowerCase().includes(hint));
+        const cityMatch = charger.city.toLowerCase() === segment.toCityKey.toLowerCase();
+        return { charger, distToHub, hintMatch, cityMatch };
+      })
+      .filter(({ distToHub, hintMatch, cityMatch }) => hintMatch || cityMatch || distToHub <= 35)
+      .sort((a, b) => {
+        if (a.hintMatch !== b.hintMatch) return a.hintMatch ? -1 : 1;
+        if (a.distToHub !== b.distToHub) return a.distToHub - b.distToHub;
+        return b.charger.power_kw - a.charger.power_kw;
+      });
+
+    const best = matches[0]?.charger;
+    if (!best || candidates.some((c) => c.charger.id === best.id)) continue;
+
     candidates.push({
-      charger,
+      charger: best,
       cityKey: segment.toCityKey,
       cityLabel: segment.toLabel,
       progressKm: segment.endProgressKm
     });
   }
+
   return candidates.sort((left, right) => left.progressKm - right.progressKm);
 }
 
@@ -345,9 +366,7 @@ function preTripChargingCandidate(
       charger,
       distance: distanceKm(start, [charger.latitude, charger.longitude])
     }))
-    .filter(({ distance, charger }) => startCityKey
-      ? charger.city === startCityKey
-      : distance <= 25)
+    .filter(({ distance, charger }) => (startCityKey ? charger.city === startCityKey : distance <= 25))
     .sort((left, right) => left.distance - right.distance);
   const closest = publicChargers[0];
   if (!closest) return null;
@@ -370,10 +389,10 @@ function chargeOptions(
 ): ChargeOption[] {
   const usablePowerKw = Math.max(1, Math.min(charger.power_kw, vehicle.maxDcKw));
   return CHARGE_TARGETS.map((targetPercent) => {
-    const energyKwh = Math.max(0, (targetPercent - arrivalBatteryPercent) / 100 * vehicle.batteryKwh);
+    const energyKwh = Math.max(0, ((targetPercent - arrivalBatteryPercent) / 100) * vehicle.batteryKwh);
     return {
       targetPercent,
-      chargeMinutes: Math.ceil(energyKwh / usablePowerKw / 0.9 * 60),
+      chargeMinutes: Math.ceil((energyKwh / usablePowerKw / 0.9) * 60),
       rangeToReserveKm: Math.round(vehicle.realRangeKm * ((targetPercent - RESERVE_BATTERY_PERCENT) / 100) * HIGHWAY_EFFICIENCY),
       costPkr: Math.round(energyKwh * charger.price_per_kwh)
     };
@@ -408,7 +427,7 @@ function planHighwayTrip(
       if (overlapEnd <= overlapStart) continue;
       const distance = overlapEnd - overlapStart;
       const departureBatteryPercent = currentBatteryPercent;
-      const consumedPercent = distance / (vehicle.realRangeKm * HIGHWAY_EFFICIENCY) * 100;
+      const consumedPercent = (distance / (vehicle.realRangeKm * HIGHWAY_EFFICIENCY)) * 100;
       currentBatteryPercent = Math.max(
         RESERVE_BATTERY_PERCENT,
         Math.floor(currentBatteryPercent - consumedPercent + Number.EPSILON)
@@ -416,12 +435,15 @@ function planHighwayTrip(
       const reachesHub = Math.abs(overlapEnd - segment.endProgressKm) < 0.01;
       const leg: DrivingLeg = {
         fromLabel: Math.abs(overlapStart - segment.startProgressKm) < 0.01 ? segment.fromLabel : `Along ${segment.roadName}`,
-        toLabel: rangeLimit && Math.abs(overlapEnd - targetProgressKm) < 0.01
-          ? "Safe-range limit"
-          : reachesHub ? segment.toLabel : `Along ${segment.roadName}`,
+        toLabel:
+          rangeLimit && Math.abs(overlapEnd - targetProgressKm) < 0.01
+            ? "Safe-range limit"
+            : reachesHub
+              ? segment.toLabel
+              : `Along ${segment.roadName}`,
         roadName: segment.roadName,
         distanceKm: Math.round(distance),
-        durationMinutes: Math.round(distance / AVERAGE_HIGHWAY_SPEED_KMH * 60),
+        durationMinutes: Math.round((distance / AVERAGE_HIGHWAY_SPEED_KMH) * 60),
         departureBatteryPercent: Math.round(departureBatteryPercent),
         arrivalBatteryPercent: Math.round(currentBatteryPercent)
       };
@@ -455,30 +477,32 @@ function planHighwayTrip(
     if (preTripCandidate) {
       appendChargingStop(preTripCandidate);
     } else {
-      const actualReserveReachKm = Math.max(0, Math.floor(
-        vehicle.realRangeKm * ((currentBatteryPercent - RESERVE_BATTERY_PERCENT) / 100) * HIGHWAY_EFFICIENCY
-      ));
-      const earlyStop = candidates.find((candidate) =>
-        candidate.progressKm >= 30 && candidate.progressKm <= 50 && candidate.progressKm <= actualReserveReachKm
+      const actualReserveReachKm = Math.max(
+        0,
+        Math.floor(vehicle.realRangeKm * ((currentBatteryPercent - RESERVE_BATTERY_PERCENT) / 100) * HIGHWAY_EFFICIENCY)
+      );
+      const earlyStop = candidates.find(
+        (candidate) => candidate.progressKm >= 20 && candidate.progressKm <= 55 && candidate.progressKm <= actualReserveReachKm
       );
       if (earlyStop) {
         appendDrivingLegs(earlyStop.progressKm);
         appendChargingStop(earlyStop);
         candidates.splice(candidates.indexOf(earlyStop), 1);
       } else {
-        coverageWarning = `With ${startingBatteryPercent}% battery, charge before entering the highway. No compatible public station is reachable within the first 30–50 km while keeping the ${RESERVE_BATTERY_PERCENT}% reserve.`;
+        coverageWarning = `With ${startingBatteryPercent}% battery, charge before entering the highway. No compatible public station is reachable within the first 50 km while keeping the ${RESERVE_BATTERY_PERCENT}% reserve.`;
       }
     }
   }
 
   const remainingCandidates = candidates.filter((candidate) => candidate.progressKm > currentProgressKm + 0.5);
   let reachedDestination = false;
-  for (let iteration = 0; iteration < 24 && currentProgressKm < totalDistanceKm; iteration += 1) {
+  for (let iteration = 0; iteration < 32 && currentProgressKm < totalDistanceKm; iteration += 1) {
     const remainingDistanceKm = totalDistanceKm - currentProgressKm;
     const formulaSafeLegKm = safeLegKm(vehicle.realRangeKm, currentBatteryPercent);
-    const distanceToReserveKm = Math.max(0, Math.floor(
-      vehicle.realRangeKm * ((currentBatteryPercent - RESERVE_BATTERY_PERCENT) / 100) * HIGHWAY_EFFICIENCY
-    ));
+    const distanceToReserveKm = Math.max(
+      0,
+      Math.floor(vehicle.realRangeKm * ((currentBatteryPercent - RESERVE_BATTERY_PERCENT) / 100) * HIGHWAY_EFFICIENCY)
+    );
     const maximumLegKm = Math.min(formulaSafeLegKm, distanceToReserveKm);
 
     if (remainingDistanceKm <= maximumLegKm) {
@@ -488,8 +512,10 @@ function planHighwayTrip(
     }
 
     const nextStop = remainingCandidates
-      .filter((candidate) => candidate.progressKm > currentProgressKm + 0.5
-        && candidate.progressKm - currentProgressKm <= maximumLegKm)
+      .filter(
+        (candidate) =>
+          candidate.progressKm > currentProgressKm + 0.5 && candidate.progressKm - currentProgressKm <= maximumLegKm
+      )
       .at(-1);
     if (nextStop) {
       appendDrivingLegs(nextStop.progressKm);
@@ -502,16 +528,15 @@ function planHighwayTrip(
     if (safeLimit > currentProgressKm) appendDrivingLegs(safeLimit, true);
     const nextStation = remainingCandidates.find((candidate) => candidate.progressKm > currentProgressKm);
     const distanceToStation = nextStation
-      ? Math.round(nextStation.progressKm - (currentProgressKm - (safeLimit - currentProgressKm)))
-      : Math.round(totalDistanceKm - currentProgressKm + (safeLimit - currentProgressKm));
+      ? Math.round(nextStation.progressKm - currentProgressKm)
+      : Math.round(totalDistanceKm - currentProgressKm);
     coverageWarning = nextStation
-      ? `Route is not safely covered: the next compatible public charger is about ${distanceToStation} km away, beyond the ${maximumLegKm} km safe reach.`
-      : `Route is not safely covered: no compatible public charger is available before the ${Math.round(remainingDistanceKm)} km destination leg; safe reach is ${maximumLegKm} km.`;
+      ? `Route gap: the next public charger (${nextStation.charger.title}) is ${distanceToStation} km ahead, beyond your EV's ${maximumLegKm} km safe range.`
+      : `Route gap: no public chargers are listed along the remaining ${distanceToStation} km stretch to ${destinationLabel} (vehicle safe range: ${maximumLegKm} km).`;
     break;
   }
 
-  const drivingTimeMinutes = timeline.reduce((total, item) =>
-    total + (item.type === "drive" ? item.leg.durationMinutes : 0), 0);
+  const fullTripDrivingMinutes = Math.round((totalDistanceKm / AVERAGE_HIGHWAY_SPEED_KMH) * 60);
   const totalChargingTimeMinutes = stops.reduce((total, stop) => total + stop.chargeTimeMinutes, 0);
   return {
     start,
@@ -523,9 +548,9 @@ function planHighwayTrip(
     timeline,
     stops,
     totalDistanceKm,
-    drivingTimeMinutes,
+    drivingTimeMinutes: fullTripDrivingMinutes,
     totalChargingTimeMinutes,
-    totalTripTimeMinutes: drivingTimeMinutes + totalChargingTimeMinutes,
+    totalTripTimeMinutes: fullTripDrivingMinutes + totalChargingTimeMinutes,
     startingBatteryPercent,
     arrivalBatteryPercent: currentBatteryPercent,
     destinationReachableWithStops: reachedDestination && !coverageWarning,
