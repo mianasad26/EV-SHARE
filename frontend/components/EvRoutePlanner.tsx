@@ -561,6 +561,9 @@ export default function EvRoutePlanner({
   chargers: Charger[];
   userLocation: Coordinates | null;
   onRequestLocation: () => void;
+  onUserLocationChange?: (location: Coordinates | null) => void;
+  onBook?: (charger: Charger) => void;
+  onNavigate?: (charger: Charger) => void;
 }) {
   const [from, setFrom] = useState("gps");
   const [to, setTo] = useState("Islamabad");
@@ -792,7 +795,7 @@ export default function EvRoutePlanner({
                         <input className="field mt-1 py-2 text-[10px]" type="number" min="1" step="1" value={customVehicleForm.maxDcKw} onChange={(event) => setCustomVehicleForm((form) => ({ ...form, maxDcKw: event.target.value }))} />
                       </label>
                       <label className="text-[9px] text-[#9BA79F]">Connector
-                        <select className="field mt-1 py-2 text-[10px]" value={customVehicleForm.connector} onChange={(event) => setCustomVehicleForm((event.target.value as EvConnector))}>
+                       <select className="field mt-1 py-2 text-[10px]" value={customVehicleForm.connector} onChange={(event) => setCustomVehicleForm((form) => ({ ...form, connector: event.target.value as EvConnector }))}>
                           <option>CCS2</option><option>Type 2</option><option>GB/T</option>
                         </select>
                       </label>

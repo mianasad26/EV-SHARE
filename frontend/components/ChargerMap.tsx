@@ -292,7 +292,7 @@ export default function ChargerMap({
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<mapboxgl.Map | null>(null);
   const markersRef = useRef<mapboxgl.Marker[]>([]);
-  const markerByChargerIdRef = useRef>(new Map());
+  const markerByChargerIdRef = useRef(new Map<number, mapboxgl.Marker>());
   const userMarkerRef = useRef<mapboxgl.Marker | null>(null);
   const routeWaypointMarkersRef = useRef<mapboxgl.Marker[]>([]);
   const routeRequestRef = useRef(0);
