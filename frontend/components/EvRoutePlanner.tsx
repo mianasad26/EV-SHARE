@@ -1,9 +1,10 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useMemo, useState } from "react";
-import { ArrowDownUp, BatteryCharging, Clock3, MapPin, Pencil, Route, Search, Zap } from "lucide-react";
-import { PAKISTAN_CITIES, PAKISTAN_EV_MODELS, PakistanEvModel } from "@/data/pakistanEvData";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ArrowDown, ArrowDownUp, ArrowLeft, ArrowRight, ArrowUp, BatteryCharging, Clock3, MapPin, Pencil, Plus, Route, Search, X, Zap } from "lucide-react";
+import { PAKISTAN_CITIES, PAKISTAN_EV_MODELS } from "@/data/pakistanEvData";
+import type { EvConnector, PakistanEvModel } from "@/data/pakistanEvData";
 import type { Charger } from "@/lib/api";
 import { Coordinates, distanceKm } from "@/lib/geo";
 
@@ -42,6 +43,8 @@ export type EvPlannedRoute = {
   start: Coordinates;
   destination: Coordinates;
   corridor: Coordinates[];
+  roadGeometry?: [longitude: number, latitude: number][];
+  navigationSteps: RoadInstruction[];
   startLabel: string;
   destinationLabel: string;
   totalDistanceKm: number;
@@ -54,6 +57,31 @@ export type EvPlannedRoute = {
   vehicle: PakistanEvModel;
   stops: PlannedChargingStop[];
   drivingLegs: DrivingLeg[];
+};
+
+export type RoadInstruction = {
+  name: string;
+  distanceM: number;
+  durationSeconds: number;
+  maneuverType: string;
+  modifier?: string;
+  location: [longitude: number, latitude: number];
+};
+
+type OsrmRoute = {
+  distance: number;
+  duration: number;
+  geometry: { coordinates: [number, number][] };
+  legs: Array<{
+    distance: number;
+    duration: number;
+    steps: Array<{
+      distance: number;
+      duration: number;
+      name: string;
+      maneuver: { type: string; modifier?: string; location: [number, number] };
+    }>;
+  }>;
 };
 
 type PopularRoute = {
@@ -72,6 +100,76 @@ const POPULAR_ROUTES: PopularRoute[] = [
 ];
 const CHARGE_TARGETS = [50, 70, 90] as const;
 const AVERAGE_DRIVING_SPEED_KMH = 90;
+const CUSTOM_EV_STORAGE_KEY = "evshare.customVehicles.v1";
+const CITY_EV_BRANDS = new Set(["Alektra", "Honri", "Inverex", "GuGo", "JMEV", "Dongfeng"]);
+const VEHICLE_BRAND_FILTERS = ["All", "BYD", "MG", "Deepal", "Kia", "Hyundai", "Audi", "BMW", "Tesla", "City EVs"];
+
+function isPakistanEvModel(value: unknown): value is PakistanEvModel {
+  if (!value || typeof value !== "object") return false;
+  const model = value as Partial<PakistanEvModel>;
+  return typeof model.id === "string"
+    && typeof model.brand === "string"
+    && typeof model.name === "string"
+    && typeof model.batteryKwh === "number" && model.batteryKwh > 0
+    && typeof model.realRangeKm === "number" && model.realRangeKm > 0
+    && typeof model.maxDcKw === "number" && model.maxDcKw > 0
+    && (model.connector === "CCS2" || model.connector === "Type 2" || model.connector === "GB/T");
+}
+
+async function fetchOsrmRoute(points: Coordinates[]): Promise<{
+  distanceKm: number;
+  durationMinutes: number;
+  geometry: [number, number][];
+  corridor: Coordinates[];
+  legs: Array<{ distanceKm: number; durationMinutes: number }>;
+  steps: RoadInstruction[];
+}> {
+  const coordinates = points.map(([latitude, longitude]) => `${longitude},${latitude}`).join(";");
+  const url = `https://router.project-osrm.org/route/v1/driving/${coordinates}?overview=full&geometries=geojson&steps=true`;
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`OSRM route request failed (${response.status}).`);
+  const data = await response.json() as { code?: string; routes?: OsrmRoute[] };
+  const route = data.routes?.[0];
+  if (data.code !== "Ok" || !route?.geometry?.coordinates?.length) {
+    throw new Error("OSRM did not return a drivable route for these locations.");
+  }
+  const steps = route.legs.flatMap((leg) => leg.steps).map((step) => ({
+    name: step.name || "Unnamed road",
+    distanceM: step.distance,
+    durationSeconds: step.duration,
+    maneuverType: step.maneuver.type,
+    ...(step.maneuver.modifier ? { modifier: step.maneuver.modifier } : {}),
+    location: step.maneuver.location
+  }));
+  return {
+    distanceKm: route.distance / 1000,
+    durationMinutes: route.duration / 60,
+    geometry: route.geometry.coordinates,
+    corridor: route.geometry.coordinates.map(([longitude, latitude]) => [latitude, longitude]),
+    legs: route.legs.map((leg) => ({ distanceKm: leg.distance / 1000, durationMinutes: leg.duration / 60 })),
+    steps
+  };
+}
+
+function readCustomVehicleStorage(): { vehicles: PakistanEvModel[]; message: string } {
+  if (typeof window === "undefined") return { vehicles: [], message: "" };
+  try {
+    const savedVehicles = window.localStorage.getItem(CUSTOM_EV_STORAGE_KEY);
+    if (!savedVehicles) return { vehicles: [], message: "" };
+    const parsed: unknown = JSON.parse(savedVehicles);
+    if (!Array.isArray(parsed) || !parsed.every(isPakistanEvModel)) {
+      throw new Error("Saved custom EV data has an invalid format.");
+    }
+    return { vehicles: parsed, message: "" };
+  } catch (reason) {
+    return {
+      vehicles: [],
+      message: reason instanceof Error
+        ? `${reason.message} Custom EVs could not be loaded.`
+        : "Custom EVs could not be loaded from this browser."
+    };
+  }
+}
 
 function routeProgress(charger: Charger, corridor: Coordinates[]) {
   const pathLengthKm = corridor.slice(1).reduce((total, point, index) => total + distanceKm(corridor[index], point), 0);
@@ -114,7 +212,7 @@ function tripCorridor(start: Coordinates, destination: Coordinates, startLabel: 
   const includesLahoreAndIslamabad = cities.has("Lahore") && cities.has("Islamabad");
   if (includesLahoreAndIslamabad) {
     const motorwayStops = chargers
-      .filter((charger) => charger.zone === "M-2 Motorway")
+      .filter((charger) => charger.listingType === "public" && charger.zone === "M-2 Motorway")
       .sort((left, right) => start[0] > destination[0]
         ? right.latitude - left.latitude
         : left.latitude - right.latitude);
@@ -125,7 +223,7 @@ function tripCorridor(start: Coordinates, destination: Coordinates, startLabel: 
   if (!includesLahoreAndKarachi) return [start, destination];
   const motorwayOrder = ["M-4 Motorway", "M-5 Motorway", "M-9 Motorway"];
   const motorwayStops = motorwayOrder.flatMap((zone) =>
-    chargers.filter((charger) => charger.zone === zone)
+    chargers.filter((charger) => charger.listingType === "public" && charger.zone === zone)
   );
   const orderedStops = start[0] < destination[0] ? motorwayStops.reverse() : motorwayStops;
   return [start, ...orderedStops.map((charger) => [charger.latitude, charger.longitude] as Coordinates), destination];
@@ -157,15 +255,18 @@ function calculateRoute(
   vehicle: PakistanEvModel,
   startingBatteryPercent: number,
   targetSelections: Record<number, 50 | 70 | 90>,
-  distanceOverride?: number
+  distanceOverride?: number,
+  corridorOverride?: Coordinates[]
 ): EvPlannedRoute {
   const totalDistanceKm = distanceOverride ?? Math.round(distanceKm(start, destination) * 1.22);
   const fullHighwayRangeKm = vehicle.realRangeKm * 0.82;
-  const corridor = tripCorridor(start, destination, startLabel, destinationLabel, chargers);
-  const corridorToleranceKm = corridor.length > 2 ? 30 : 55;
+  const corridor = corridorOverride ?? tripCorridor(start, destination, startLabel, destinationLabel, chargers);
+  const corridorToleranceKm = corridorOverride ? 45 : corridor.length > 2 ? 30 : 55;
   const candidates = chargers
-    .filter((charger) => charger.connector_type === vehicle.connector
+    .filter((charger) => charger.listingType === "public"
+      && (charger.connector_type === vehicle.connector
       || (vehicle.connector === "CCS2" && charger.connector_type === "Type 2"))
+    )
     .map((charger) => ({ charger, ...routeProgress(charger, corridor) }))
     .filter((candidate) => candidate.distanceFromRouteKm <= corridorToleranceKm)
     .sort((left, right) => left.progress - right.progress);
@@ -230,6 +331,7 @@ function calculateRoute(
     start,
     destination,
     corridor,
+    navigationSteps: [],
     startLabel,
     destinationLabel,
     totalDistanceKm,
@@ -240,6 +342,63 @@ function calculateRoute(
     arrivalBatteryPercent,
     destinationReachableWithStops,
     vehicle,
+    stops,
+    drivingLegs
+  };
+}
+
+function applyOsrmLegs(
+  route: EvPlannedRoute,
+  legs: Array<{ distanceKm: number; durationMinutes: number }>
+): EvPlannedRoute {
+  if (legs.length !== route.stops.length + 1) return route;
+  const fullHighwayRangeKm = route.vehicle.realRangeKm * 0.82;
+  const stops = [...route.stops];
+  let distanceAlongRouteKm = 0;
+  let currentBatteryPercent = route.startingBatteryPercent;
+  const drivingLegs = legs.map((leg, index) => {
+    const distance = Math.round(leg.distanceKm);
+    const departureBatteryPercent = currentBatteryPercent;
+    const arrivalBatteryPercent = Math.max(0, departureBatteryPercent - distance / fullHighwayRangeKm * 100);
+    distanceAlongRouteKm += leg.distanceKm;
+    if (stops[index]) {
+      const stop = stops[index];
+      const arrival = Math.round(arrivalBatteryPercent);
+      const options = chargingOptions(stop.charger, route.vehicle, arrival);
+      const selectedOption = options.find((option) => option.targetPercent === stop.targetBatteryPercent) ?? options[2];
+      stops[index] = {
+        ...stop,
+        routeProgressKm: distanceAlongRouteKm,
+        arrivalBatteryPercent: arrival,
+        departureBatteryPercent: Math.max(arrival, stop.targetBatteryPercent),
+        chargeTimeMinutes: selectedOption.chargeMinutes,
+        rangeAddedKm: selectedOption.rangeAddedKm,
+        costPkr: selectedOption.costPkr,
+        chargeOptions: options
+      };
+      currentBatteryPercent = stops[index].departureBatteryPercent;
+    } else {
+      currentBatteryPercent = arrivalBatteryPercent;
+    }
+    return {
+      distanceKm: distance,
+      durationMinutes: Math.round(leg.durationMinutes),
+      departureBatteryPercent: Math.round(departureBatteryPercent),
+      arrivalBatteryPercent: Math.round(arrivalBatteryPercent)
+    };
+  });
+  const drivingTimeMinutes = drivingLegs.reduce((sum, leg) => sum + leg.durationMinutes, 0);
+  const totalChargingTimeMinutes = stops.reduce((sum, stop) => sum + stop.chargeTimeMinutes, 0);
+  const destinationReachableWithStops = route.destinationReachableWithStops
+    && drivingLegs.every((leg) => leg.distanceKm <= fullHighwayRangeKm * leg.departureBatteryPercent / 100);
+  return {
+    ...route,
+    totalDistanceKm: drivingLegs.reduce((sum, leg) => sum + leg.distanceKm, 0),
+    drivingTimeMinutes,
+    totalChargingTimeMinutes,
+    totalTripTimeMinutes: drivingTimeMinutes + totalChargingTimeMinutes,
+    arrivalBatteryPercent: drivingLegs.at(-1)?.arrivalBatteryPercent ?? route.startingBatteryPercent,
+    destinationReachableWithStops,
     stops,
     drivingLegs
   };
@@ -270,16 +429,39 @@ export default function EvRoutePlanner({
   const [to, setTo] = useState("Islamabad");
   const [vehicleId, setVehicleId] = useState(PAKISTAN_EV_MODELS[0].id);
   const [vehicleSearch, setVehicleSearch] = useState(PAKISTAN_EV_MODELS[0].name);
+  const [savedVehicleStorage] = useState(readCustomVehicleStorage);
+  const [customVehicles, setCustomVehicles] = useState<PakistanEvModel[]>(savedVehicleStorage.vehicles);
+  const [vehicleBrandFilter, setVehicleBrandFilter] = useState("All");
+  const [vehicleDropdownOpen, setVehicleDropdownOpen] = useState(false);
+  const [showCustomVehicleForm, setShowCustomVehicleForm] = useState(false);
+  const [customVehicleMessage, setCustomVehicleMessage] = useState(savedVehicleStorage.message);
+  const [customVehicleForm, setCustomVehicleForm] = useState({
+    brand: "",
+    name: "",
+    batteryKwh: "",
+    realRangeKm: "",
+    maxDcKw: "50",
+    connector: "CCS2" as EvConnector
+  });
   const [batteryPercent, setBatteryPercent] = useState(80);
   const [targetSelections, setTargetSelections] = useState<Record<number, 50 | 70 | 90>>({});
   const [route, setRoute] = useState<EvPlannedRoute | null>(null);
   const [error, setError] = useState("");
+  const [routeNotice, setRouteNotice] = useState("");
+  const [isPlanning, setIsPlanning] = useState(false);
   const [focusRequest, setFocusRequest] = useState<{ chargerId: number; sequence: number } | null>(null);
   const [focusSequence, setFocusSequence] = useState(0);
-  const selectedVehicle = PAKISTAN_EV_MODELS.find((vehicle) => vehicle.id === vehicleId) ?? null;
-  const vehicleOptions = useMemo(() => PAKISTAN_EV_MODELS.filter((vehicle) =>
-    `${vehicle.name} ${vehicle.brand} ${vehicle.year}`.toLowerCase().includes(vehicleSearch.toLowerCase())
-  ), [vehicleSearch]);
+  const [isNavigating, setIsNavigating] = useState(false);
+  const [navigationStepIndex, setNavigationStepIndex] = useState(0);
+  const [navigationError, setNavigationError] = useState("");
+  const planningRequestRef = useRef(0);
+  const vehicleCatalog = useMemo(() => [...PAKISTAN_EV_MODELS, ...customVehicles], [customVehicles]);
+  const selectedVehicle = vehicleCatalog.find((vehicle) => vehicle.id === vehicleId) ?? null;
+  const vehicleOptions = useMemo(() => vehicleCatalog.filter((vehicle) => {
+    const matchesBrand = vehicleBrandFilter === "All"
+      || (vehicleBrandFilter === "City EVs" ? CITY_EV_BRANDS.has(vehicle.brand) : vehicle.brand === vehicleBrandFilter);
+    return matchesBrand && `${vehicle.name} ${vehicle.brand} ${vehicle.year}`.toLowerCase().includes(vehicleSearch.toLowerCase());
+  }), [vehicleCatalog, vehicleBrandFilter, vehicleSearch]);
   const routeChargers = useMemo(() => {
     if (!route) return chargers;
     const stopIds = new Set(route.stops.map((stop) => stop.charger.id));
@@ -295,8 +477,9 @@ export default function EvRoutePlanner({
     return PAKISTAN_CITIES[location] ?? null;
   }
 
-  function buildRoute(targets = targetSelections) {
+  async function buildRoute(targets = targetSelections) {
     setError("");
+    setRouteNotice("");
     if (!selectedVehicle) {
       setError("Select an EV from the vehicle suggestions.");
       return;
@@ -319,17 +502,65 @@ export default function EvRoutePlanner({
     const popularDistance = POPULAR_ROUTES.find((popular) =>
       (popular.from === from && popular.to === to) || (popular.from === to && popular.to === from)
     )?.distanceKm;
-    setRoute(calculateRoute(
-      chargers,
-      start,
-      destination,
-      from === "gps" ? "Current location" : from,
-      to === "gps" ? "Current location" : to,
-      selectedVehicle,
-      batteryPercent,
-      targets,
-      popularDistance
-    ));
+    const requestId = ++planningRequestRef.current;
+    setIsPlanning(true);
+    const startLabel = from === "gps" ? "Current location" : from;
+    const destinationLabel = to === "gps" ? "Current location" : to;
+    let routeWarning = "";
+
+    try {
+      let directRoute: Awaited<ReturnType<typeof fetchOsrmRoute>> | null = null;
+      try {
+        directRoute = await fetchOsrmRoute([start, destination]);
+      } catch (reason) {
+        routeWarning = `${reason instanceof Error ? reason.message : "OSRM road routing is unavailable."} Using an approximate corridor instead.`;
+      }
+      if (requestId !== planningRequestRef.current) return;
+
+      let plannedRoute = calculateRoute(
+        chargers,
+        start,
+        destination,
+        startLabel,
+        destinationLabel,
+        selectedVehicle,
+        batteryPercent,
+        targets,
+        directRoute?.distanceKm ?? popularDistance,
+        directRoute?.corridor
+      );
+      let finalRoute = directRoute;
+      if (plannedRoute.stops.length) {
+        const waypoints = [
+          start,
+          ...plannedRoute.stops.map(({ charger }) => [charger.latitude, charger.longitude] as Coordinates),
+          destination
+        ];
+        try {
+          finalRoute = await fetchOsrmRoute(waypoints);
+        } catch (reason) {
+          finalRoute = null;
+          routeWarning = `${routeWarning ? `${routeWarning} ` : ""}${reason instanceof Error ? reason.message : "OSRM waypoint routing is unavailable."} Showing approximate route segments.`;
+        }
+      }
+      if (requestId !== planningRequestRef.current) return;
+
+      if (finalRoute) {
+        plannedRoute = applyOsrmLegs(plannedRoute, finalRoute.legs);
+      }
+      setRoute({
+        ...plannedRoute,
+        roadGeometry: finalRoute?.geometry,
+        navigationSteps: finalRoute?.steps ?? []
+      });
+      setRouteNotice(routeWarning);
+    } catch (reason) {
+      if (requestId === planningRequestRef.current) {
+        setError(reason instanceof Error ? reason.message : "The route could not be calculated.");
+      }
+    } finally {
+      if (requestId === planningRequestRef.current) setIsPlanning(false);
+    }
   }
 
   function selectPopularRoute(popular: PopularRoute) {
@@ -346,14 +577,55 @@ export default function EvRoutePlanner({
 
   function chooseVehicle(value: string) {
     setVehicleSearch(value);
-    const match = PAKISTAN_EV_MODELS.find((vehicle) => vehicle.name.toLowerCase() === value.toLowerCase());
+    const match = vehicleCatalog.find((vehicle) => vehicle.name.toLowerCase() === value.toLowerCase());
     setVehicleId(match?.id ?? "");
   }
 
   function selectChargeTarget(chargerId: number, target: 50 | 70 | 90) {
     const nextTargets = { ...targetSelections, [chargerId]: target };
     setTargetSelections(nextTargets);
-    buildRoute(nextTargets);
+    void buildRoute(nextTargets);
+  }
+
+  function saveCustomVehicle() {
+    const brand = customVehicleForm.brand.trim();
+    const name = customVehicleForm.name.trim();
+    const batteryKwh = Number(customVehicleForm.batteryKwh);
+    const realRangeKm = Number(customVehicleForm.realRangeKm);
+    const maxDcKw = Number(customVehicleForm.maxDcKw);
+    if (!brand || !name || !Number.isFinite(batteryKwh) || batteryKwh <= 0
+      || !Number.isFinite(realRangeKm) || realRangeKm <= 0
+      || !Number.isFinite(maxDcKw) || maxDcKw <= 0) {
+      setCustomVehicleMessage("Enter a brand, model, and positive battery, range, and charging-power values.");
+      return;
+    }
+    const baseId = `custom-${`${brand}-${name}`.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}`;
+    let id = baseId;
+    let suffix = 2;
+    while (vehicleCatalog.some((vehicle) => vehicle.id === id)) id = `${baseId}-${suffix++}`;
+    const vehicle: PakistanEvModel = {
+      id,
+      brand,
+      name: `${brand} ${name}`,
+      year: new Date().getFullYear(),
+      batteryKwh,
+      realRangeKm,
+      maxDcKw,
+      connector: customVehicleForm.connector
+    };
+    const nextVehicles = [...customVehicles, vehicle];
+    setCustomVehicles(nextVehicles);
+    try {
+      window.localStorage.setItem(CUSTOM_EV_STORAGE_KEY, JSON.stringify(nextVehicles));
+      setCustomVehicleMessage("");
+    } catch {
+      setCustomVehicleMessage("This EV is available for this session, but could not be saved in local storage.");
+    }
+    setVehicleId(vehicle.id);
+    setVehicleSearch(vehicle.name);
+    setVehicleDropdownOpen(false);
+    setShowCustomVehicleForm(false);
+    setCustomVehicleForm({ brand: "", name: "", batteryKwh: "", realRangeKm: "", maxDcKw: "50", connector: "CCS2" });
   }
 
   function focusStop(chargerId: number) {
@@ -361,6 +633,55 @@ export default function EvRoutePlanner({
     setFocusSequence(sequence);
     setFocusRequest({ chargerId, sequence });
   }
+
+  function startDirections() {
+    if (!route?.navigationSteps.length) {
+      setNavigationError("Turn-by-turn steps are unavailable until OSRM returns a driving route.");
+      return;
+    }
+    if (!navigator.geolocation) {
+      setNavigationError("This browser does not support live GPS navigation.");
+      return;
+    }
+    setNavigationStepIndex(0);
+    setNavigationError("");
+    setIsNavigating(true);
+  }
+
+  function exitNavigation() {
+    setIsNavigating(false);
+    setNavigationStepIndex(0);
+    setNavigationError("");
+  }
+
+  function editTrip() {
+    planningRequestRef.current += 1;
+    setIsPlanning(false);
+    setIsNavigating(false);
+    setRoute(null);
+  }
+
+  useEffect(() => {
+    if (!isNavigating || !route) return;
+    const watchId = navigator.geolocation.watchPosition(
+      ({ coords }) => {
+        const location: Coordinates = [coords.latitude, coords.longitude];
+        onUserLocationChange(location);
+        const nextStep = route.navigationSteps[navigationStepIndex + 1];
+        if (!nextStep) return;
+        const distanceToNextManeuver = distanceKm(location, [nextStep.location[1], nextStep.location[0]]) * 1000;
+        if (distanceToNextManeuver <= 45) {
+          setNavigationStepIndex((index) => Math.min(index + 1, route.navigationSteps.length - 1));
+        }
+        setNavigationError("");
+      },
+      (reason) => setNavigationError(reason.code === reason.PERMISSION_DENIED
+        ? "Location permission was denied. Allow access to use live directions."
+        : "Unable to update live location. Check device location settings."),
+      { enableHighAccuracy: true, maximumAge: 2_000, timeout: 15_000 }
+    );
+    return () => navigator.geolocation.clearWatch(watchId);
+  }, [isNavigating, route, navigationStepIndex, onUserLocationChange]);
 
   return (
     <div className="relative grid h-full min-h-0 grid-rows-[minmax(300px,44%)_minmax(320px,1fr)] overflow-hidden bg-[#090E0B] lg:block">
@@ -370,7 +691,7 @@ export default function EvRoutePlanner({
             <p className="text-[10px] font-bold tracking-[.2em] text-lime">EV SHARE · TRIP PLANNER</p>
             <h1 className="mt-1 text-xl font-bold tracking-tight">Plan an EV trip</h1>
           </div>
-          {route && <button type="button" className="secondary-button gap-1.5 px-3 py-2 text-xs" onClick={() => setRoute(null)}><Pencil size={13} />Edit trip</button>}
+          {route && <button type="button" className="secondary-button gap-1.5 px-3 py-2 text-xs" onClick={editTrip}><Pencil size={13} />Edit trip</button>}
         </div>
 
         {!route ? (
@@ -394,20 +715,73 @@ export default function EvRoutePlanner({
               {from === "gps" && !userLocation && <button type="button" onClick={onRequestLocation} className="text-[11px] font-semibold text-sky-300 hover:text-sky-200">Enable current location</button>}
             </div>
 
-            <label className="block text-[11px] font-semibold text-[#9BA79F]">Your EV
+            <section className="text-[11px] font-semibold text-[#9BA79F]" aria-label="EV vehicle selector">
+              <label htmlFor="ev-model-search">Your EV</label>
               <span className="relative mt-1.5 block">
                 <Search size={15} className="absolute left-3 top-3.5 text-[#738078]" />
-                <input className="field py-3 pl-9" aria-label="Searchable EV vehicle selector" list="pakistan-ev-models" value={vehicleSearch} onChange={(event) => chooseVehicle(event.target.value)} placeholder="Search vehicle models" />
-                <datalist id="pakistan-ev-models">
-                  {vehicleOptions.map((vehicle) => <option key={vehicle.id} value={vehicle.name} label={`${vehicle.year} · ${vehicle.realRangeKm} km · ${vehicle.connector}`} />)}
-                </datalist>
+                <input id="ev-model-search" className="field py-3 pl-9" aria-label="Searchable EV vehicle selector" role="combobox" aria-expanded={vehicleDropdownOpen} aria-controls="ev-model-options" value={vehicleSearch} onFocus={() => setVehicleDropdownOpen(true)} onChange={(event) => chooseVehicle(event.target.value)} placeholder="Search vehicle models" />
               </span>
               <span className="mt-1.5 block text-[10px] text-[#829087]">
                 {selectedVehicle
-                  ? `${selectedVehicle.year} · ${selectedVehicle.realRangeKm} km rated · ${selectedVehicle.connector}`
-                  : "Choose a vehicle from the suggestions"}
+                  ? `${selectedVehicle.year} · ${selectedVehicle.batteryKwh} kWh · ${selectedVehicle.realRangeKm} km rated · ${selectedVehicle.connector}`
+                  : "Choose a vehicle from the list"}
               </span>
-            </label>
+              {vehicleDropdownOpen && (
+                <div id="ev-model-options" className="mt-2 rounded-xl border border-line bg-[#0A0F0C] p-2">
+                  <div className="mb-2 flex flex-wrap gap-1">
+                    {VEHICLE_BRAND_FILTERS.map((filter) => (
+                      <button key={filter} type="button" aria-pressed={vehicleBrandFilter === filter} onClick={() => { setVehicleBrandFilter(filter); setVehicleSearch(""); }}
+                        className={`rounded-full border px-2 py-1 text-[9px] ${vehicleBrandFilter === filter ? "border-lime/40 bg-lime/10 text-lime" : "border-line text-[#8F9C94] hover:text-white"}`}>
+                        {filter}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="max-h-40 overflow-y-auto" role="listbox" aria-label="EV models">
+                    {vehicleOptions.map((vehicle) => (
+                      <button key={vehicle.id} type="button" role="option" aria-selected={vehicle.id === vehicleId}
+                        onClick={() => { setVehicleId(vehicle.id); setVehicleSearch(vehicle.name); setVehicleDropdownOpen(false); }}
+                        className="block w-full rounded-lg px-2 py-2 text-left hover:bg-white/[.05]">
+                        <span className="block text-[10px] font-bold text-white">{vehicle.name}</span>
+                        <span className="mt-0.5 block text-[9px] text-[#829087]">{vehicle.year} · {vehicle.batteryKwh} kWh · {vehicle.realRangeKm} km · {vehicle.connector}</span>
+                      </button>
+                    ))}
+                    {!vehicleOptions.length && <p className="p-2 text-[10px] text-[#829087]">No models match this filter.</p>}
+                  </div>
+                  <button type="button" onClick={() => { setShowCustomVehicleForm((open) => !open); setCustomVehicleMessage(""); }}
+                    className="mt-2 flex w-full items-center gap-1.5 border-t border-line pt-2 text-left text-[10px] font-bold text-lime hover:text-lime/80">
+                    <Plus size={13} />Add Custom EV
+                  </button>
+                  {showCustomVehicleForm && (
+                    <div className="mt-2 space-y-2 border-t border-line pt-2">
+                      <div className="grid grid-cols-2 gap-2">
+                        <label className="text-[9px] text-[#9BA79F]">Car brand
+                          <input className="field mt-1 py-2 text-[10px]" value={customVehicleForm.brand} onChange={(event) => setCustomVehicleForm((form) => ({ ...form, brand: event.target.value }))} placeholder="Brand" />
+                        </label>
+                        <label className="text-[9px] text-[#9BA79F]">Model
+                          <input className="field mt-1 py-2 text-[10px]" value={customVehicleForm.name} onChange={(event) => setCustomVehicleForm((form) => ({ ...form, name: event.target.value }))} placeholder="Model" />
+                        </label>
+                        <label className="text-[9px] text-[#9BA79F]">Battery (kWh)
+                          <input className="field mt-1 py-2 text-[10px]" type="number" min="1" step="0.1" value={customVehicleForm.batteryKwh} onChange={(event) => setCustomVehicleForm((form) => ({ ...form, batteryKwh: event.target.value }))} />
+                        </label>
+                        <label className="text-[9px] text-[#9BA79F]">Rated range (km)
+                          <input className="field mt-1 py-2 text-[10px]" type="number" min="1" step="1" value={customVehicleForm.realRangeKm} onChange={(event) => setCustomVehicleForm((form) => ({ ...form, realRangeKm: event.target.value }))} />
+                        </label>
+                        <label className="text-[9px] text-[#9BA79F]">Max DC (kW)
+                          <input className="field mt-1 py-2 text-[10px]" type="number" min="1" step="1" value={customVehicleForm.maxDcKw} onChange={(event) => setCustomVehicleForm((form) => ({ ...form, maxDcKw: event.target.value }))} />
+                        </label>
+                        <label className="text-[9px] text-[#9BA79F]">Connector
+                          <select className="field mt-1 py-2 text-[10px]" value={customVehicleForm.connector} onChange={(event) => setCustomVehicleForm((form) => ({ ...form, connector: event.target.value as EvConnector }))}>
+                            <option>CCS2</option><option>Type 2</option><option>GB/T</option>
+                          </select>
+                        </label>
+                      </div>
+                      <button type="button" onClick={saveCustomVehicle} className="flex w-full items-center justify-center gap-1 rounded-lg bg-lime px-3 py-2 text-[10px] font-bold text-[#07120A]"><Plus size={13} />Save Custom EV</button>
+                    </div>
+                  )}
+                  {customVehicleMessage && <p role="status" className="mt-2 text-[9px] leading-4 text-amber-200">{customVehicleMessage}</p>}
+                </div>
+              )}
+            </section>
 
             <div className="rounded-xl border border-line bg-[#111713] p-3.5">
               <div className="flex items-center justify-between text-xs font-semibold">
@@ -419,8 +793,9 @@ export default function EvRoutePlanner({
             </div>
 
             {error && <p role="alert" className="rounded-lg border border-amber-300/20 bg-amber-300/[.05] p-2.5 text-xs leading-5 text-amber-200">{error}</p>}
-            <button type="button" disabled={!selectedVehicle} onClick={() => buildRoute()} className="flex w-full items-center justify-center gap-2 rounded-xl bg-lime px-4 py-3.5 text-sm font-bold text-[#07120A] transition hover:bg-lime/90 disabled:cursor-not-allowed disabled:opacity-50">
-              <Route size={17} />Plan route
+            <p className="text-[9px] leading-4 text-[#76837A]">Driving geometry uses the public OSRM service. Route locations are sent to OSRM when you plan; GPS is used only when selected or navigation is started. Stops use public stations to protect home-charger privacy.</p>
+            <button type="button" disabled={!selectedVehicle || isPlanning} onClick={() => { void buildRoute(); }} className="flex w-full items-center justify-center gap-2 rounded-xl bg-lime px-4 py-3.5 text-sm font-bold text-[#07120A] transition hover:bg-lime/90 disabled:cursor-not-allowed disabled:opacity-50">
+              <Route size={17} />{isPlanning ? "Finding road route…" : "Plan route"}
             </button>
 
             <section className="border-t border-line pt-4">
@@ -437,9 +812,16 @@ export default function EvRoutePlanner({
         ) : (
           <TripDetails
             route={route}
-            onEdit={() => setRoute(null)}
+            routeNotice={routeNotice}
+            isNavigating={isNavigating}
+            navigationStepIndex={navigationStepIndex}
+            navigationError={navigationError}
+            onEdit={editTrip}
             onChargeTarget={selectChargeTarget}
             onFocusStop={focusStop}
+            onStartDirections={startDirections}
+            onNextStep={() => setNavigationStepIndex((index) => Math.min(index + 1, (route.navigationSteps.length || 1) - 1))}
+            onExitNavigation={exitNavigation}
           />
         )}
       </aside>
@@ -453,6 +835,7 @@ export default function EvRoutePlanner({
           onNavigate={onNavigate}
           userLocation={userLocation}
           plannedRoute={route}
+          followUserLocation={isNavigating}
           focusRequest={focusRequest}
           onUserLocationChange={onUserLocationChange}
           fullBleed
@@ -465,15 +848,30 @@ export default function EvRoutePlanner({
 
 function TripDetails({
   route,
+  routeNotice,
+  isNavigating,
+  navigationStepIndex,
+  navigationError,
   onEdit,
   onChargeTarget,
-  onFocusStop
+  onFocusStop,
+  onStartDirections,
+  onNextStep,
+  onExitNavigation
 }: {
   route: EvPlannedRoute;
+  routeNotice: string;
+  isNavigating: boolean;
+  navigationStepIndex: number;
+  navigationError: string;
   onEdit: () => void;
   onChargeTarget: (chargerId: number, target: 50 | 70 | 90) => void;
   onFocusStop: (chargerId: number) => void;
+  onStartDirections: () => void;
+  onNextStep: () => void;
+  onExitNavigation: () => void;
 }) {
+  const activeInstruction = route.navigationSteps[navigationStepIndex];
   return (
     <div>
       <div className="mb-4 rounded-xl border border-lime/20 bg-gradient-to-br from-lime/[.12] to-[#111713] p-3.5">
@@ -491,6 +889,7 @@ function TripDetails({
         </div>
       </div>
 
+      {routeNotice && <p role="status" className="mb-4 rounded-lg border border-amber-300/20 bg-amber-300/[.05] p-2.5 text-[10px] leading-4 text-amber-100">{routeNotice}</p>}
       {!route.destinationReachableWithStops && <p role="status" className="mb-4 rounded-lg border border-amber-300/20 bg-amber-300/[.05] p-2.5 text-[10px] leading-4 text-amber-100">Listed chargers do not cover the full estimated range. Confirm additional live charging options before departure.</p>}
 
       <div className="mb-3 flex items-center justify-between">
@@ -536,8 +935,48 @@ function TripDetails({
         <TimelineLocation icon="destination" title="Destination" detail={route.destinationLabel} trailing={`Arrive on ${route.arrivalBatteryPercent}%`} />
       </div>
       <p className="mt-3 text-[9px] leading-4 text-[#76837A]">Estimates use 0.82 highway efficiency, 90 km/h average speed and indicative tariffs. Verify station access and current conditions before travel.</p>
+      <button type="button" onClick={onStartDirections} disabled={!route.navigationSteps.length}
+        className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl bg-lime px-4 py-3 text-sm font-bold text-[#07120A] transition hover:bg-lime/90 disabled:cursor-not-allowed disabled:opacity-50">
+        <Route size={16} />Start Directions
+      </button>
+      {!route.navigationSteps.length && <p className="mt-2 text-[9px] leading-4 text-[#829087]">Turn-by-turn navigation is available when OSRM returns route steps.</p>}
+      {navigationError && <p role="status" className="mt-2 rounded-lg border border-amber-300/20 bg-amber-300/[.05] p-2 text-[10px] leading-4 text-amber-100">{navigationError}</p>}
+      {isNavigating && activeInstruction && (
+        <section className="mt-3 rounded-xl border border-lime/30 bg-[#101812] p-3" aria-live="polite">
+          <div className="flex items-center gap-3">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-lime/15 text-lime"><ManeuverIcon step={activeInstruction} /></span>
+            <div className="min-w-0">
+              <p className="text-[9px] font-bold uppercase tracking-[.15em] text-lime">Current maneuver</p>
+              <p className="truncate text-xs font-bold">{maneuverDescription(activeInstruction)}</p>
+              <p className="truncate text-[10px] text-[#A7B2AA]">{activeInstruction.name || "Unnamed road"} · {activeInstruction.distanceM < 1000 ? `${Math.round(activeInstruction.distanceM)} m` : `${(activeInstruction.distanceM / 1000).toFixed(1)} km`} · {formatDuration(Math.round(activeInstruction.durationSeconds / 60))}</p>
+            </div>
+          </div>
+          <div className="mt-3 grid grid-cols-2 gap-2">
+            <button type="button" onClick={onNextStep} disabled={navigationStepIndex >= route.navigationSteps.length - 1} className="secondary-button justify-center py-2 text-[10px] disabled:opacity-40">Next Step <ArrowRight size={12} /></button>
+            <button type="button" onClick={onExitNavigation} className="secondary-button justify-center py-2 text-[10px]"><X size={12} />Exit Navigation</button>
+          </div>
+          <a href={`https://www.google.com/maps/dir/?api=1&origin=${route.start[0]},${route.start[1]}&destination=${route.destination[0]},${route.destination[1]}&travelmode=driving`} target="_blank" rel="noreferrer" className="mt-2 block text-center text-[10px] font-semibold text-sky-300 hover:text-sky-200">Open in Google Maps</a>
+        </section>
+      )}
     </div>
   );
+}
+
+function maneuverDescription(step: RoadInstruction) {
+  if (step.maneuverType === "depart") return "Start driving";
+  if (step.maneuverType === "arrive") return "Arrive at destination";
+  const modifier = step.modifier ? ` ${step.modifier}` : "";
+  return `${step.maneuverType}${modifier}`;
+}
+
+function ManeuverIcon({ step }: { step: RoadInstruction }) {
+  const modifier = step.modifier ?? "";
+  const Icon = step.maneuverType === "arrive" ? MapPin
+    : modifier.includes("left") ? ArrowLeft
+      : modifier.includes("right") ? ArrowRight
+        : modifier.includes("uturn") ? ArrowDown
+          : ArrowUp;
+  return <Icon size={20} />;
 }
 
 function TripMetric({ label, value }: { label: string; value: string }) {

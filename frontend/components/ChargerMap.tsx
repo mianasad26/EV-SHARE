@@ -134,7 +134,9 @@ function MapFallback({
   displayCoordinates: Map<number, [number, number]>;
 }) {
   const fallbackWaypoints = plannedRoute
-    ? plannedRoute.corridor.length > 2
+    ? plannedRoute.roadGeometry?.length
+      ? plannedRoute.roadGeometry
+      : plannedRoute.corridor.length > 2
       ? plannedRoute.corridor.map(([latitude, longitude]): [number, number] => [longitude, latitude])
       : [
         [plannedRoute.start[1], plannedRoute.start[0]] as [number, number],
@@ -155,6 +157,16 @@ function MapFallback({
     const y = 70 + (maxLatitude - latitude) / latitudeSpan * 460;
     return [x, y] as [number, number];
   });
+  const previewMarkers = plannedRoute
+    ? [
+        [plannedRoute.start[1], plannedRoute.start[0]] as [number, number],
+        ...plannedRoute.stops.map(({ charger }): [number, number] => [charger.longitude, charger.latitude]),
+        [plannedRoute.destination[1], plannedRoute.destination[0]] as [number, number]
+      ].map(([longitude, latitude]) => [
+        70 + (longitude - minLongitude) / longitudeSpan * 860,
+        70 + (maxLatitude - latitude) / latitudeSpan * 460
+      ] as [number, number])
+    : [];
   const previewLine = previewPoints.map(([x, y]) => `${x},${y}`).join(" ");
   return (
     <div className={`flex h-full min-h-[360px] flex-col justify-center ${fullBleed ? "bg-[#0D120F] p-4" : "panel min-h-[380px] p-6 sm:min-h-[440px]"}`}>
@@ -168,7 +180,7 @@ function MapFallback({
           <div className="absolute left-4 top-4 z-10 rounded-lg border border-lime/20 bg-[#0B120D]/90 px-3 py-2 text-[10px] font-semibold text-lime">Approximate multi-waypoint route preview</div>
           <svg viewBox="0 0 1000 600" preserveAspectRatio="none" role="img" aria-label="Approximate route polyline from start through charging stops to destination" className="absolute inset-0 h-full w-full">
             <polyline points={previewLine} fill="none" stroke="#22C55E" strokeWidth="7" strokeLinecap="round" strokeLinejoin="round" />
-            {previewPoints.map(([x, y], index) => <circle key={`${x}-${y}-${index}`} cx={x} cy={y} r={index > 0 && index < previewPoints.length - 1 ? 12 : 15} fill={index === 0 ? "#22C55E" : index === previewPoints.length - 1 ? "#38BDF8" : "#FBBF24"} stroke="#F4F7F5" strokeWidth="4" />)}
+            {previewMarkers.map(([x, y], index) => <circle key={`${x}-${y}-${index}`} cx={x} cy={y} r={index > 0 && index < previewMarkers.length - 1 ? 12 : 15} fill={index === 0 ? "#22C55E" : index === previewMarkers.length - 1 ? "#38BDF8" : "#FBBF24"} stroke="#F4F7F5" strokeWidth="4" />)}
           </svg>
           <div className="absolute bottom-4 left-4 right-4 flex flex-wrap justify-between gap-2 text-[10px] text-[#B9C4BC]">
             <span>{plannedRoute.startLabel}</span><span>{plannedRoute.stops.map((stop) => stop.charger.title).join(" → ") || "No charging stops"}{plannedRoute.stops.length ? " → " : ""}{plannedRoute.destinationLabel}</span>
@@ -202,6 +214,7 @@ export default function ChargerMap({
   rangeKm = null,
   navigationTarget = null,
   plannedRoute = null,
+  followUserLocation = false,
   focusRequest = null,
   fullBleed = false,
   onNavigate,
@@ -215,6 +228,7 @@ export default function ChargerMap({
   rangeKm?: number | null;
   navigationTarget?: Charger | null;
   plannedRoute?: EvPlannedRoute | null;
+  followUserLocation?: boolean;
   focusRequest?: { chargerId: number; sequence: number } | null;
   fullBleed?: boolean;
   onNavigate: (charger: Charger) => void;
@@ -466,6 +480,12 @@ export default function ChargerMap({
 
   useEffect(() => {
     const map = mapRef.current;
+    if (!map || !mapReady || !followUserLocation || !userLocation) return;
+    map.easeTo({ center: [userLocation[1], userLocation[0]], duration: 450 });
+  }, [followUserLocation, mapReady, userLocation]);
+
+  useEffect(() => {
+    const map = mapRef.current;
     if (!map || !mapReady) return;
     if (!map.isStyleLoaded()) return refreshAfterMapIdle(map, () => setStyleRevision((revision) => revision + 1));
     const feature: FeatureCollection<Polygon> = {
@@ -492,7 +512,7 @@ export default function ChargerMap({
   }, [mapReady, rangeKm, userLocation, styleRevision]);
 
   useEffect(() => {
-    if (!followingLiveLocation) return;
+    if (!followingLiveLocation || followUserLocation) return;
     if (!navigator.geolocation) return;
     const watchId = navigator.geolocation.watchPosition(
       ({ coords }) => {
@@ -506,7 +526,7 @@ export default function ChargerMap({
       { enableHighAccuracy: true, maximumAge: 5_000, timeout: 15_000 }
     );
     return () => navigator.geolocation.clearWatch(watchId);
-  }, [followingLiveLocation, fullBleed, onUserLocationChange]);
+  }, [followingLiveLocation, followUserLocation, fullBleed, onUserLocationChange]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -516,11 +536,25 @@ export default function ChargerMap({
     if (!map.getSource("navigation-route")) {
       map.addSource("navigation-route", { type: "geojson", data: emptyRoute });
       map.addLayer({
+        id: "navigation-route-glow",
+        type: "line",
+        source: "navigation-route",
+        layout: { "line-cap": "round", "line-join": "round" },
+        paint: { "line-color": "#22C55E", "line-width": 15, "line-blur": 7, "line-opacity": fullBleed ? 0.4 : 0.1 }
+      });
+      map.addLayer({
+        id: "navigation-route-casing",
+        type: "line",
+        source: "navigation-route",
+        layout: { "line-cap": "round", "line-join": "round" },
+        paint: { "line-color": "#064E3B", "line-width": 8, "line-opacity": 0.95 }
+      });
+      map.addLayer({
         id: "navigation-route-line",
         type: "line",
         source: "navigation-route",
         layout: { "line-cap": "round", "line-join": "round" },
-        paint: { "line-color": fullBleed ? "#22C55E" : "#38BDF8", "line-width": 5, "line-opacity": 0.9 }
+        paint: { "line-color": fullBleed ? "#22C55E" : "#38BDF8", "line-width": 5, "line-opacity": 1 }
       });
     }
     const requestId = ++routeRequestRef.current;
@@ -588,6 +622,11 @@ export default function ChargerMap({
       : [];
     routeWaypointMarkersRef.current = [...routeStopMarkers, ...routeEndpointMarkers];
 
+    if (plannedRoute?.roadGeometry?.length) {
+      updateRoute(plannedRoute.roadGeometry);
+      return;
+    }
+
     if (!MAPBOX_TOKEN) {
       updateRoute(plannedRoute && plannedRoute.corridor.length > 2
         ? plannedRoute.corridor.map(([latitude, longitude]): [number, number] => [longitude, latitude])
@@ -621,16 +660,16 @@ export default function ChargerMap({
       {!mapReady && <div className="absolute inset-0 z-10 flex items-center justify-center bg-panel text-sm text-[#8C9991]">Loading Pakistan map…</div>}
       <div ref={containerRef} className={`h-full w-full ${fullBleed ? "" : "rounded-xl"}`} aria-label="Map of charger locations and the planned EV route" />
       {mapReady && <>
-        <button type="button" className={`absolute right-4 top-4 z-10 rounded-lg border px-3 py-2 text-xs font-semibold shadow-lg ${followingLiveLocation ? "border-sky-300/50 bg-sky-950/90 text-sky-200" : "border-line bg-[#0B0F0E]/90 text-[#C2CCC5]"}`} onClick={() => {
+        <button type="button" aria-pressed={followingLiveLocation || followUserLocation} disabled={followUserLocation} className={`absolute right-4 top-4 z-10 rounded-lg border px-3 py-2 text-xs font-semibold shadow-lg ${(followingLiveLocation || followUserLocation) ? "border-sky-300/50 bg-sky-950/90 text-sky-200" : "border-line bg-[#0B0F0E]/90 text-[#C2CCC5]"}`} onClick={() => {
           if (!followingLiveLocation && !navigator.geolocation) {
             setLocationError("Live location is not supported by this browser.");
             return;
           }
           setLocationError("");
           setFollowingLiveLocation((following) => !following);
-        }}>{followingLiveLocation ? (fullBleed ? "Stop GPS Follow" : "Stop Following Location") : (fullBleed ? "Live GPS Follow" : "Follow Live Location")}</button>
+        }}>{followUserLocation ? "GPS Follow Active" : followingLiveLocation ? (fullBleed ? "Stop GPS Follow" : "Stop Following Location") : (fullBleed ? "Live GPS Follow" : "Follow Live Location")}</button>
         <div className="pointer-events-none absolute bottom-4 left-4 z-10 flex items-center gap-2 rounded-lg border border-line bg-[#0B0F0E]/90 px-3 py-2 text-[11px] text-[#C2CCC5]"><MapPin size={13} className={userLocation ? "text-sky-400" : "text-lime"} />{userLocation ? "Blue pin: you are here" : "Approximate charger locations"} · home pins use 450 m privacy radius{rangeKm !== null && ` · ~${rangeKm} km driving reach`}</div>
-        {(locationError || (routeNotice && (plannedRoute || navigationTarget))) && <div role="status" className="absolute bottom-16 right-4 z-10 max-w-sm rounded-lg border border-amber-300/30 bg-[#0B0F0E]/95 px-3 py-2 text-[11px] leading-5 text-amber-100">{locationError || routeNotice}</div>}
+        {(locationError || (routeNotice && (plannedRoute || navigationTarget) && !plannedRoute?.roadGeometry?.length)) && <div role="status" className="absolute bottom-16 right-4 z-10 max-w-sm rounded-lg border border-amber-300/30 bg-[#0B0F0E]/95 px-3 py-2 text-[11px] leading-5 text-amber-100">{locationError || routeNotice}</div>}
       </>}
     </div>
   );
