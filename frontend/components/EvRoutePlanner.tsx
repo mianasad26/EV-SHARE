@@ -310,48 +310,112 @@ function connectorMatches(charger: Charger, vehicle: PakistanEvModel) {
   );
 }
 
+function distanceToSegmentKm(
+  point: Coordinates,
+  segStart: Coordinates,
+  segEnd: Coordinates
+): { perpendicularKm: number; fractionAlong: number } {
+  const [pLat, pLng] = point;
+  const [aLat, aLng] = segStart;
+  const [bLat, bLng] = segEnd;
+  const dLat = bLat - aLat;
+  const dLng = bLng - aLng;
+  const lengthSq = dLat * dLat + dLng * dLng;
+  const t = lengthSq === 0
+    ? 0
+    : Math.max(0, Math.min(1, ((pLat - aLat) * dLat + (pLng - aLng) * dLng) / lengthSq));
+  const closest: Coordinates = [aLat + t * dLat, aLng + t * dLng];
+  return {
+    perpendicularKm: distanceKm(point, closest),
+    fractionAlong: t
+  };
+}
+
 function routeChargingCandidates(
   segments: HighwayRouteSegment[],
   chargers: Charger[],
-  vehicle: PakistanEvModel
+  vehicle: PakistanEvModel,
+  start: Coordinates,
+  destination: Coordinates
 ): ChargingCandidate[] {
-  const candidates: ChargingCandidate[] = [];
   const publicChargers = chargers.filter(
     (charger) => charger.listingType === "public" && connectorMatches(charger, vehicle)
   );
 
-  for (const segment of segments) {
-    const hubCoords = PAKISTAN_CITIES[segment.toCityKey];
-    const hint = segment.chargerHint?.toLowerCase();
-
-    const matches = publicChargers
-      .map((charger) => {
-        const distToHub = hubCoords
-          ? distanceKm(hubCoords, [charger.latitude, charger.longitude])
-          : Number.POSITIVE_INFINITY;
-        const hintMatch = Boolean(hint && charger.title.toLowerCase().includes(hint));
-        const cityMatch = charger.city.toLowerCase() === segment.toCityKey.toLowerCase();
-        return { charger, distToHub, hintMatch, cityMatch };
-      })
-      .filter(({ distToHub, hintMatch, cityMatch }) => hintMatch || cityMatch || distToHub <= 35)
-      .sort((a, b) => {
-        if (a.hintMatch !== b.hintMatch) return a.hintMatch ? -1 : 1;
-        if (a.distToHub !== b.distToHub) return a.distToHub - b.distToHub;
-        return b.charger.power_kw - a.charger.power_kw;
+  // Build ordered coordinate polyline from Start -> all highway waypoints -> Destination
+  const polyline: { coords: Coordinates; progressKm: number; label: string; cityKey: string }[] = [
+    { coords: start, progressKm: 0, label: segments[0]?.fromLabel ?? "Start", cityKey: segments[0]?.fromCityKey ?? "start" }
+  ];
+  for (const seg of segments) {
+    const hubCoords = PAKISTAN_CITIES[seg.toCityKey];
+    if (hubCoords) {
+      polyline.push({
+        coords: hubCoords,
+        progressKm: seg.endProgressKm,
+        label: seg.toLabel,
+        cityKey: seg.toCityKey
       });
-
-    const best = matches[0]?.charger;
-    if (!best || candidates.some((c) => c.charger.id === best.id)) continue;
-
-    candidates.push({
-      charger: best,
-      cityKey: segment.toCityKey,
-      cityLabel: segment.toLabel,
-      progressKm: segment.endProgressKm
+    }
+  }
+  const totalKm = segments.at(-1)?.endProgressKm ?? Math.round(distanceKm(start, destination) * 1.22);
+  if (
+    polyline.length === 1 ||
+    distanceKm(polyline[polyline.length - 1].coords, destination) > 5
+  ) {
+    polyline.push({
+      coords: destination,
+      progressKm: totalKm,
+      label: segments.at(-1)?.toLabel ?? "Destination",
+      cityKey: segments.at(-1)?.toCityKey ?? "dest"
     });
   }
 
-  return candidates.sort((left, right) => left.progressKm - right.progressKm);
+  const candidates: ChargingCandidate[] = [];
+
+  for (const charger of publicChargers) {
+    const chargerCoords: Coordinates = [charger.latitude, charger.longitude];
+    let bestPerpKm = Number.POSITIVE_INFINITY;
+    let bestProgressKm = 0;
+    let bestCityKey = charger.city;
+    let bestLabel = charger.city;
+
+    for (let i = 0; i < polyline.length - 1; i += 1) {
+      const a = polyline[i];
+      const b = polyline[i + 1];
+      const { perpendicularKm, fractionAlong } = distanceToSegmentKm(chargerCoords, a.coords, b.coords);
+      if (perpendicularKm < bestPerpKm) {
+        bestPerpKm = perpendicularKm;
+        bestProgressKm = Math.round(a.progressKm + fractionAlong * (b.progressKm - a.progressKm));
+        bestCityKey = fractionAlong > 0.5 ? b.cityKey : a.cityKey;
+        bestLabel = charger.city || (fractionAlong > 0.5 ? b.label : a.label);
+      }
+    }
+
+    if (bestPerpKm <= 40 && bestProgressKm > 5 && bestProgressKm < totalKm - 5) {
+      candidates.push({
+        charger,
+        cityKey: bestCityKey,
+        cityLabel: bestLabel,
+        progressKm: bestProgressKm
+      });
+    }
+  }
+
+  // Deduplicate chargers that are within 8 km of each other, keeping the highest kW charger
+  const sorted = candidates.sort((a, b) => a.progressKm - b.progressKm || b.charger.power_kw - a.charger.power_kw);
+  const filtered: ChargingCandidate[] = [];
+  for (const item of sorted) {
+    const prev = filtered.at(-1);
+    if (prev && Math.abs(item.progressKm - prev.progressKm) < 8) {
+      if (item.charger.power_kw > prev.charger.power_kw) {
+        filtered[filtered.length - 1] = item;
+      }
+      continue;
+    }
+    filtered.push(item);
+  }
+
+  return filtered;
 }
 
 function preTripChargingCandidate(
@@ -412,7 +476,7 @@ function planHighwayTrip(
   targetSelections: Record<number, ChargeTarget>
 ): EvPlannedRoute {
   const totalDistanceKm = segments.reduce((total, segment) => total + segment.distanceKm, 0);
-  const candidates = routeChargingCandidates(segments, chargers, vehicle);
+ const candidates = routeChargingCandidates(segments, chargers, vehicle, start, destination);
   const timeline: RouteTimelineItem[] = [];
   const stops: PlannedChargingStop[] = [];
   let currentProgressKm = 0;
