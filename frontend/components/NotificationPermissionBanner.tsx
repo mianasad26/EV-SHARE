@@ -56,24 +56,21 @@ export default function NotificationPermissionBanner() {
     }
   }
 
-  if (permission === "granted") return null;
+  if (permission === "granted" || permission === "unsupported") return null;
 
   const iosInstall = permission === "ios-install";
-  const unavailable = permission === "unsupported";
   const denied = permission === "denied";
-  const needsGuidance = iosInstall || unavailable || denied;
+  const needsGuidance = iosInstall || denied;
 
   return (
     <aside className={`mb-5 flex flex-col gap-3 rounded-xl border px-4 py-3 sm:flex-row sm:items-center sm:justify-between ${needsGuidance ? "border-amber-400/20 bg-amber-400/5" : "border-lime/20 bg-lime/5"}`} role="status">
       <div className="flex items-start gap-3">
         {needsGuidance ? <BellOff className="mt-0.5 shrink-0 text-amber-300" size={18} /> : <Bell className="mt-0.5 shrink-0 text-lime" size={18} />}
         <div>
-          <p className="text-sm font-semibold">{iosInstall ? "Enable iPhone Push Alerts" : unavailable ? "Notifications are not supported in this browser" : denied ? "Notifications are blocked" : "Stay on top of booking updates"}</p>
+          <p className="text-sm font-semibold">{iosInstall ? "Enable iPhone Push Alerts" : denied ? "Notifications are blocked" : "Stay on top of booking updates"}</p>
           <p className="mt-1 text-xs leading-5 text-[#9BA79F]">
             {iosInstall
               ? "Tap Share (↑) → 'Add to Home Screen' in Safari, then open EV Share from your Home Screen to enable live booking notifications."
-              : unavailable
-              ? "Use a supported browser to receive live booking alerts."
               : denied
                 ? "Allow notifications for this site in your browser or device settings."
                 : "Enable live notifications for new requests and booking decisions."}
