@@ -15,7 +15,7 @@ export default function BookingNotificationBanner({
   return (
     <div
       role={positive ? "status" : "alert"}
-      className={`notification-slide-down fixed inset-x-3 top-3 z-[60] mx-auto flex max-w-3xl items-start gap-3 rounded-2xl border px-4 py-3 shadow-2xl backdrop-blur-xl sm:items-center sm:px-5 sm:py-4 lg:left-[19rem] lg:right-6 ${positive ? "border-lime/30 bg-[#0D1A12]/95 text-white" : "border-amber-400/30 bg-[#20170D]/95 text-white"}`}
+      className={`notification-slide-down fixed inset-x-3 top-3 z-[60] mx-auto flex max-w-3xl items-start gap-3 rounded-2xl border px-4 py-3 shadow-2xl backdrop-blur-xl sm:items-center sm:px-5 sm:py-4 lg:left-[19rem] lg:right-6 ${positive ? "border-lime/40 bg-panel/95 text-[var(--ev-text)]" : "border-amber-400/40 bg-panel/95 text-[var(--ev-text)]"}`}
     >
       <div className={`mt-0.5 shrink-0 sm:mt-0 ${positive ? "text-lime" : "text-amber-300"}`}>
         {positive ? <CheckCircle2 size={20} /> : <TriangleAlert size={20} />}

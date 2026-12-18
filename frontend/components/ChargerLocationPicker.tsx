@@ -3,6 +3,7 @@
 import mapboxgl from "mapbox-gl";
 import { LocateFixed, MapPin } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useTheme } from "@/lib/theme";
 
 const MAPBOX_TOKEN = process.env.NEXT_PUBLIC_MAPBOX_TOKEN;
 
@@ -26,6 +27,9 @@ export default function ChargerLocationPicker({
   const autoLocateRequestedRef = useRef(false);
   const [locating, setLocating] = useState(false);
   const [locationError, setLocationError] = useState("");
+  const { theme } = useTheme();
+  const initialThemeRef = useRef(theme);
+  const appliedThemeRef = useRef(theme);
 
   useEffect(() => {
     onChangeRef.current = onChange;
@@ -83,17 +87,23 @@ export default function ChargerLocationPicker({
     if (!container || !MAPBOX_TOKEN || !mapboxgl.supported()) return;
     const [initialLatitude, initialLongitude] = initialLocationRef.current;
 
+    const initialStyle =
+      initialThemeRef.current === "light"
+        ? "mapbox://styles/mapbox/light-v11"
+        : "mapbox://styles/mapbox/dark-v11";
+    appliedThemeRef.current = initialThemeRef.current;
+
     const map = new mapboxgl.Map({
       accessToken: MAPBOX_TOKEN,
       container,
-      style: "mapbox://styles/mapbox/dark-v11",
+      style: initialStyle,
       center: [initialLongitude, initialLatitude],
       zoom: 13,
       maxBounds: [[60, 23.5], [78, 37.5]],
       attributionControl: true
     });
     map.addControl(new mapboxgl.NavigationControl({ showCompass: false }), "top-right");
-    const marker = new mapboxgl.Marker({ color: "#22C55E", draggable: true })
+    const marker = new mapboxgl.Marker({ color: "#D4F936", draggable: true })
       .setLngLat([initialLongitude, initialLatitude])
       .addTo(map);
     mapRef.current = map;
@@ -115,6 +125,17 @@ export default function ChargerLocationPicker({
   }, [pickCoordinates]);
 
   useEffect(() => {
+    const map = mapRef.current;
+    if (!map || appliedThemeRef.current === theme) return;
+    appliedThemeRef.current = theme;
+    map.setStyle(
+      theme === "light"
+        ? "mapbox://styles/mapbox/light-v11"
+        : "mapbox://styles/mapbox/dark-v11"
+    );
+  }, [theme]);
+
+  useEffect(() => {
     const marker = markerRef.current;
     const map = mapRef.current;
     if (!marker || !map) return;
@@ -134,7 +155,7 @@ export default function ChargerLocationPicker({
   if (!MAPBOX_TOKEN || (typeof window !== "undefined" && !mapboxgl.supported())) {
     return (
       <div className="space-y-2">
-        <div className="flex min-h-32 items-center justify-center rounded-xl border border-dashed border-line bg-[#0B100E] p-4 text-center text-xs text-[#8F9C94]">
+        <div className="flex min-h-32 items-center justify-center rounded-xl border border-dashed border-line bg-[var(--ev-field-bg)] p-4 text-center text-xs text-[#8F9C94]">
           <span><MapPin size={17} className="mx-auto mb-2 text-lime" />Map unavailable. Enter coordinates below or use GPS.</span>
         </div>
         {useLocationButton}

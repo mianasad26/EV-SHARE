@@ -10,6 +10,7 @@ import ChargerEditor from "@/components/ChargerEditor";
 import DashboardFrame from "@/components/DashboardFrame";
 import DashboardDataSkeletons from "@/components/DashboardDataSkeletons";
 import { DashboardTab } from "@/components/Sidebar";
+import ThemeToggle from "@/components/ThemeToggle";
 import { useBookingNotifications } from "@/lib/bookingNotifications";
 import { api, Booking, Charger, ChargerPayload, ChargerUpdatePayload, clearSession, User } from "@/lib/api";
 
@@ -175,7 +176,7 @@ export default function HostDashboardView({ user }: { user: User }) {
         {notice && <Notice kind="success" text={notice} onClose={() => setNotice("")} />}
         {tab === "Host Overview" && (
           <section className="space-y-8">
-            <header className="relative overflow-hidden rounded-3xl border border-[#26372D] bg-[radial-gradient(ellipse_at_85%_10%,rgba(34,197,94,.20),transparent_35%),linear-gradient(115deg,#121A15,#0D1510)] px-6 py-9 sm:px-10 sm:py-11">
+            <header className="relative overflow-hidden rounded-3xl border border-line bg-[radial-gradient(ellipse_at_85%_10%,rgba(212,249,54,.26),transparent_42%),linear-gradient(115deg,#FFFFFF,#F1F4EC)] px-6 py-9 dark:bg-[radial-gradient(ellipse_at_85%_10%,rgba(212,249,54,.18),transparent_38%),linear-gradient(115deg,#141614,#0A0B0A)] sm:px-10 sm:py-11">
               <p className="text-xs font-bold tracking-[.19em] text-lime">HOME OWNER DASHBOARD</p>
               <h1 className="mt-3 text-3xl font-bold tracking-tight sm:text-4xl">Welcome back, {user.name.split(" ")[0]}.</h1>
               <p className="mt-3 max-w-xl text-sm leading-6 text-[#AAB6AE]">Your home charger helps drivers travel further and earns you PKR for every completed session.</p>
@@ -222,7 +223,7 @@ export default function HostDashboardView({ user }: { user: User }) {
               : <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
               {chargers.map((charger) => (
                 <article key={charger.id} className="panel p-5">
-                  {charger.photos.length > 0 && <div className="relative mb-4 aspect-[16/9] overflow-hidden rounded-xl border border-line"><Image src={charger.photos[0]} alt={`${charger.title} charger setup`} fill unoptimized sizes="(max-width: 768px) 100vw, 33vw" className="object-cover" /><span className="absolute bottom-2 left-2 rounded-full border border-lime/30 bg-[#07120A]/90 px-2.5 py-1 text-[10px] font-bold text-lime">Photo Verified</span></div>}
+                  {charger.photos.length > 0 && <div className="relative mb-4 aspect-[16/9] overflow-hidden rounded-xl border border-line"><Image src={charger.photos[0]} alt={`${charger.title} charger setup`} fill unoptimized sizes="(max-width: 768px) 100vw, 33vw" className="object-cover" /><span className="absolute bottom-2 left-2 rounded-full border border-lime/30 bg-[#0A0B0A]/90 px-2.5 py-1 text-[10px] font-bold text-lime">Photo Verified</span></div>}
                   <div className="flex items-start justify-between gap-3"><div className="flex h-11 w-11 items-center justify-center rounded-xl bg-lime/10 text-lime"><MapPin size={20} /></div><span className={`rounded-full px-3 py-1 text-[11px] font-semibold ${charger.is_available ? "bg-lime/10 text-lime" : "bg-amber-400/10 text-amber-300"}`}>{charger.is_available ? "Available" : "Paused"}</span></div>
                   <h3 className="mt-4 font-semibold">{charger.title}</h3>
                   <p className="mt-1 text-xs text-[#8F9C94]">{charger.zone}, {charger.city}</p>
@@ -270,11 +271,18 @@ function Profile({ user }: { user: User }) {
     <section className="max-w-3xl">
       <Heading eyebrow="YOUR ACCOUNT" title="Profile" description="Home Owner account details and EV Share membership." />
       <div className="panel flex flex-col gap-5 p-6 sm:flex-row sm:items-center"><div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-lime/10 text-2xl font-bold text-lime">{user.name[0].toUpperCase()}</div><div><h2 className="text-lg font-bold">{user.name}</h2><p className="mt-1 text-sm text-[#93A097]">{user.email}</p><span className="mt-3 inline-flex rounded-full bg-lime/10 px-3 py-1 text-xs font-semibold text-lime">Home Owner</span></div></div>
+      <div className="panel mt-5 flex items-center justify-between gap-4 p-5">
+        <div>
+          <h3 className="font-semibold">Appearance</h3>
+          <p className="mt-1 text-sm text-[#9BA79F]">Switch between Dark and Light mode.</p>
+        </div>
+        <ThemeToggle />
+      </div>
     </section>
   );
 }
 
 function Notice({ kind, text, onClose }: { kind: "error" | "success"; text: string; onClose: () => void }) {
-  return <div role={kind === "error" ? "alert" : "status"} className={`mb-5 flex items-center justify-between gap-3 rounded-xl border px-4 text-sm ${kind === "error" ? "border-red-900/70 bg-red-950/30 py-3 text-red-200" : "border-lime/40 bg-lime/10 py-4 font-semibold text-lime shadow-[0_0_24px_rgba(34,197,94,0.12)]"}`}><span>{text}</span><button aria-label="Dismiss message" onClick={onClose}><X size={16} /></button></div>;
+  return <div role={kind === "error" ? "alert" : "status"} className={`mb-5 flex items-center justify-between gap-3 rounded-xl border px-4 text-sm ${kind === "error" ? "border-red-900/70 bg-red-950/30 py-3 text-red-200" : "border-lime/40 bg-lime/10 py-4 font-semibold text-lime shadow-[0_0_24px_rgba(212,249,54,0.12)]"}`}><span>{text}</span><button aria-label="Dismiss message" onClick={onClose}><X size={16} /></button></div>;
 }
 

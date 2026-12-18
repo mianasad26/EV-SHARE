@@ -43,16 +43,16 @@ export default function Sidebar({
 }) {
   const tabs = tabsForUser(user);
   return (
-    <aside className="fixed inset-y-0 left-0 z-30 hidden w-72 flex-col border-r border-line bg-[#0D120F] px-5 py-7 lg:flex">
+    <aside className="fixed inset-y-0 left-0 z-30 hidden md:flex md:w-64 lg:w-72 flex-col border-r border-line bg-[var(--ev-sidebar)] px-5 py-7">
       <button onClick={() => onNavigate(tabs[0])} className="mb-11 flex items-center gap-2.5 px-3 text-left text-xl font-black tracking-tight">
-        <Zap className="fill-lime text-lime" size={23} /> EV <span className="text-lime">Share</span>
+        <Zap className="fill-[#D4F936] text-[#D4F936]" size={23} /> EV <span className="text-lime">Share</span>
       </button>
       <p className="mb-3 px-3 text-[10px] font-bold uppercase tracking-[.19em] text-[#66736B]">Menu</p>
       <nav className="space-y-2">
         {tabs.map((tab) => {
           const Icon = icons[tab];
           return (
-            <button key={tab} onClick={() => onNavigate(tab)} className={`flex h-12 w-full items-center gap-3 rounded-xl border px-3.5 text-left text-sm font-medium transition ${active === tab ? "border-lime/40 bg-lime/10 text-lime" : "border-transparent text-[#9BA79F] hover:border-line hover:bg-panel hover:text-white"}`}>
+            <button key={tab} onClick={() => onNavigate(tab)} className={`flex h-12 w-full items-center gap-3 rounded-xl border px-3.5 text-left text-sm font-medium transition ${active === tab ? "border-lime/45 bg-lime/20 text-lime dark:bg-lime/15" : "border-transparent text-[#9BA79F] hover:border-line hover:bg-[var(--ev-surface)] hover:text-white"}`}>
               <Icon size={18} strokeWidth={1.8} />{tab}
               {active === tab && <span className="ml-auto h-1.5 w-1.5 rounded-full bg-lime" />}
             </button>

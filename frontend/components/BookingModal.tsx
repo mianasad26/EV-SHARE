@@ -53,7 +53,7 @@ export default function BookingModal({
         </div>
         {activeCharger ? (
           <>
-            <div className="mb-5 rounded-xl border border-line bg-[#0D120F] p-4">
+            <div className="mb-5 rounded-xl border border-line bg-[var(--ev-field-bg)] p-4">
               {activeCharger.photos.length > 0 && (
                 <>
                   <div className="relative mb-3 aspect-[16/9] overflow-hidden rounded-lg">
@@ -105,7 +105,7 @@ export default function BookingModal({
                 <p className="mt-3 text-sm font-semibold">{booking.exact_address}</p>
                 <p className="mt-2 text-sm leading-6 text-[#B5C1B9]">{booking.arrival_instructions}</p>
               </div>
-            ) : <p className="rounded-xl border border-line bg-[#0D120F] p-4 text-sm leading-6 text-[#9DAAA2]">Exact street address and host arrival instructions are available here once the host accepts your request.</p>}
+            ) : <p className="rounded-xl border border-line bg-[var(--ev-field-bg)] p-4 text-sm leading-6 text-[#9DAAA2]">Exact street address and host arrival instructions are available here once the host accepts your request.</p>}
           </div>
         )}
       </section>
@@ -114,5 +114,5 @@ export default function BookingModal({
 }
 
 function Detail({ label, value }: { label: string; value: string }) {
-  return <div className="rounded-xl border border-line bg-[#0D120F] p-3"><p className="text-[11px] text-[#829087]">{label}</p><p className="mt-1 font-medium">{value}</p></div>;
+  return <div className="rounded-xl border border-line bg-[var(--ev-field-bg)] p-3"><p className="text-[11px] text-[#829087]">{label}</p><p className="mt-1 font-medium">{value}</p></div>;
 }

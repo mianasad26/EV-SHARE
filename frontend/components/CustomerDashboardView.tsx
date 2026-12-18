@@ -2,7 +2,7 @@
 
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { BatteryCharging, CalendarDays, CheckCircle2, Clock3, LocateFixed, Search, X } from "lucide-react";
+import { BatteryCharging, CalendarDays, CheckCircle2, Clock3, Compass, Home, LocateFixed, LogOut, Route, Search, UserRound, X } from "lucide-react";
 import BookingCard from "@/components/BookingCard";
 import BookingModal from "@/components/BookingModal";
 import ChargerCard from "@/components/ChargerCard";
@@ -12,6 +12,7 @@ import EvRoutePlanner from "@/components/EvRoutePlanner";
 import GrokChatWidget from "@/components/GrokChatWidget";
 import LocationFilters from "@/components/LocationFilters";
 import { DashboardTab } from "@/components/Sidebar";
+import ThemeToggle from "@/components/ThemeToggle";
 import { useBookingNotifications } from "@/lib/bookingNotifications";
 import { api, Booking, Charger, clearSession, User } from "@/lib/api";
 import { Coordinates, distanceKm, drivingDistanceKm } from "@/lib/geo";
@@ -43,6 +44,7 @@ export default function CustomerDashboardView({ user }: { user: User }) {
   const [navigationTarget, setNavigationTarget] = useState<Charger | null>(null);
   const [mapFocusRequest, setMapFocusRequest] = useState<{ chargerId: number; sequence: number } | null>(null);
   const mapFocusSequence = useRef(0);
+  const mapSectionRef = useRef<HTMLDivElement>(null);
   const [loading, setLoading] = useState(true);
   const [loggingOut, setLoggingOut] = useState(false);
   const [busyId, setBusyId] = useState<number | null>(null);
@@ -172,9 +174,8 @@ export default function CustomerDashboardView({ user }: { user: User }) {
       destination: `${charger.latitude},${charger.longitude}`,
       travelmode: "driving"
     });
-    if (driverLocation) directions.set("origin", `${driverLocation[0]},${driverLocation[1]}`);
     window.open(`https://www.google.com/maps/dir/?${directions.toString()}`, "_blank", "noopener,noreferrer");
-  }, [driverLocation]);
+  }, []);
 
   const focusChargerOnMap = useCallback((charger: Charger) => {
     mapFocusSequence.current += 1;
@@ -182,6 +183,14 @@ export default function CustomerDashboardView({ user }: { user: User }) {
     setNavigationTarget(null);
     setTab("Find Chargers");
   }, []);
+
+  useEffect(() => {
+    if (tab !== "Find Chargers" || !mapFocusRequest) return;
+    const frame = window.requestAnimationFrame(() => {
+      mapSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [tab, mapFocusRequest]);
 
   function logout() {
     setLoggingOut(true);
@@ -226,8 +235,8 @@ export default function CustomerDashboardView({ user }: { user: User }) {
         {tab !== "Plan Route" && notice && <Notice kind="success" text={notice} onClose={() => setNotice("")} />}
         {tab === "Home" && (
           <section className="space-y-8">
-            <header className="relative overflow-hidden rounded-3xl border border-[#26372D] bg-[radial-gradient(ellipse_at_85%_10%,rgba(34,197,94,.20),transparent_35%),linear-gradient(115deg,#121A15,#0D1510)] px-6 py-9 sm:px-10 sm:py-12">
-              <p className="mb-4 inline-flex items-center gap-2 rounded-full border border-lime/20 bg-lime/10 px-3 py-1.5 text-[11px] font-semibold text-lime">THE NEIGHBOURHOOD CHARGING NETWORK</p>
+            <header className="relative overflow-hidden rounded-3xl border border-line bg-[radial-gradient(ellipse_at_85%_10%,rgba(212,249,54,.26),transparent_42%),linear-gradient(115deg,#FFFFFF,#F1F4EC)] px-6 py-9 dark:bg-[radial-gradient(ellipse_at_85%_10%,rgba(212,249,54,.18),transparent_38%),linear-gradient(115deg,#141614,#0A0B0A)] sm:px-10 sm:py-12">
+              <p className="mb-4 inline-flex items-center gap-2 rounded-full border border-lime/30 bg-lime/10 px-3 py-1.5 text-[11px] font-semibold text-lime">THE NEIGHBOURHOOD CHARGING NETWORK</p>
               <h1 className="relative z-10 max-w-3xl text-3xl font-bold leading-tight tracking-tight sm:text-4xl xl:text-[42px]">Charge your EV at verified neighbor homes across Pakistan.</h1>
               <p className="mt-4 max-w-xl text-sm leading-6 text-[#AAB6AE]">Get EV Share connects you with trusted home chargers, transparent PKR rates, and convenient stops along your route.</p>
               <button onClick={() => navigate("Find Chargers")} className="primary-button mt-6">Find a charger <Search size={16} /></button>
@@ -275,10 +284,10 @@ export default function CustomerDashboardView({ user }: { user: User }) {
               <label className="text-xs font-medium text-[#AAB6AE]">Max rate <span className="text-lime">PKR {maxPrice}/kWh</span><input className="mt-3 block w-full accent-lime" type="range" min="40" max="200" step="2" value={maxPrice} onChange={(event) => setMaxPrice(Number(event.target.value))} /></label>
               {city && <label className="text-xs font-medium text-[#AAB6AE]">Distance from {city} center <span className="text-lime">{maxDistance} km</span><input className="mt-3 block w-full accent-lime" type="range" min="2" max="100" value={maxDistance} onChange={(event) => setMaxDistance(Number(event.target.value))} /></label>}
               <div className="space-y-3">
-                <button type="button" className="secondary-button w-full justify-center border-sky-500/30 text-sky-300 hover:border-sky-400/60 hover:text-sky-200" onClick={locateMe} disabled={locationStatus === "loading"}>
+                <button type="button" className="secondary-button w-full justify-center border-lime/35 text-lime hover:border-lime/60 hover:bg-lime/10" onClick={locateMe} disabled={locationStatus === "loading"}>
                   <LocateFixed size={15} />{locationStatus === "loading" ? "Locating…" : locationStatus === "ready" ? "Update Location" : "Locate Me"}
                 </button>
-                {locationStatus === "ready" && <p className="text-[11px] text-sky-300">GPS active · distances shown from your location</p>}
+                {locationStatus === "ready" && <p className="text-[11px] text-lime">GPS active · distances shown from your location</p>}
                 <div className="block text-xs font-medium text-[#AAB6AE]">
                   <span>EV Max Range</span>
                   <select className="field mt-2 py-2.5" aria-label="EV Max Range" value={rangeKm === null ? "all" : "limited"} onChange={(event) => {
@@ -295,11 +304,11 @@ export default function CustomerDashboardView({ user }: { user: User }) {
                   {rangeKm !== null && (
                     <div className="mt-2">
                       <div className="flex items-center justify-between gap-3">
-                        <span className="text-lime">{rangeKm} km max</span>
+                        <span className="rounded-full border border-lime/30 bg-lime/10 px-2.5 py-0.5 text-[11px] font-bold text-lime">{rangeKm} km max</span>
                         <label className="inline-flex items-center gap-2 text-[#AAB6AE]">
                           <span className="sr-only">Enter maximum EV driving range in kilometers</span>
                           <input
-                            className="w-20 rounded-lg border border-line bg-[#0B100E] px-2 py-1 text-right text-xs text-white outline-none focus:border-lime"
+                            className="w-20 rounded-lg border border-line bg-[var(--ev-field-bg)] px-2 py-1 text-right text-xs text-[var(--ev-text)] outline-none focus:border-lime"
                             type="number"
                             min={1}
                             max={150}
@@ -360,18 +369,20 @@ export default function CustomerDashboardView({ user }: { user: User }) {
               </div>
               <p className="w-full text-[11px] text-[#839087]">Public pins are exact site references · home pins use a 450 m privacy radius</p>
             </div>
-            <ChargerMap
-              chargers={filteredChargers}
-              city={city}
-              zone={zone}
-              onBook={setSelectedCharger}
-              onNavigate={navigateToCharger}
-              userLocation={driverLocation}
-              rangeKm={driverLocation ? rangeKm : null}
-              navigationTarget={navigationTarget}
-              focusRequest={mapFocusRequest}
-              onUserLocationChange={setDriverLocation}
-            />
+            <div ref={mapSectionRef}>
+              <ChargerMap
+                chargers={filteredChargers}
+                city={city}
+                zone={zone}
+                onBook={setSelectedCharger}
+                onNavigate={navigateToCharger}
+                userLocation={driverLocation}
+                rangeKm={driverLocation ? rangeKm : null}
+                navigationTarget={navigationTarget}
+                focusRequest={mapFocusRequest}
+                onUserLocationChange={setDriverLocation}
+              />
+            </div>
             {loading
               ? <div className="mt-7"><DashboardDataSkeletons count={3} /></div>
               : <div className="mt-7 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">{filteredChargers.map((charger) => <ChargerCard key={charger.id} charger={charger} onBook={setSelectedCharger} onNavigate={navigateToCharger} onGoogleMaps={openGoogleMaps} onFocusOnMap={focusChargerOnMap} distanceKm={driverLocation ? drivingDistanceKm(driverLocation, [charger.latitude, charger.longitude]) : undefined} />)}</div>}
@@ -401,13 +412,84 @@ export default function CustomerDashboardView({ user }: { user: User }) {
           />
         )}
 
-        {tab === "Profile" && <Profile user={user} />}
+        {tab === "Profile" && <Profile user={user} onLogout={logout} />}
       </DashboardFrame>
+
+      <MobileBottomNav active={tab} pendingBookings={pendingCount + acceptedCount} onNavigate={navigate} />
 
       {selectedCharger && <BookingModal charger={selectedCharger} onClose={() => setSelectedCharger(null)} onBooked={(booking) => { liveNotifications.trackBooking(booking); setBookings((current) => [booking, ...current]); setNotice("Booking request sent. Your host will review it shortly."); }} />}
       {selectedBooking && <BookingModal booking={selectedBooking} onClose={() => setSelectedBooking(null)} />}
       <GrokChatWidget />
     </>
+  );
+}
+
+function MobileBottomNav({
+  active,
+  pendingBookings,
+  onNavigate
+}: {
+  active: DashboardTab;
+  pendingBookings: number;
+  onNavigate: (tab: DashboardTab) => void;
+}) {
+  const items: Array<{ tab: DashboardTab; label: string; icon: typeof Home; badge?: number; isCenter?: boolean }> = [
+    { tab: "Home", label: "Home", icon: Home },
+    { tab: "Find Chargers", label: "Map", icon: Compass },
+    { tab: "Plan Route", label: "Route", icon: Route, isCenter: true },
+    { tab: "My Bookings", label: "Bookings", icon: CalendarDays, badge: pendingBookings },
+    { tab: "Profile", label: "Profile", icon: UserRound }
+  ];
+
+  return (
+    <nav
+      aria-label="Mobile bottom navigation"
+      className="fixed bottom-0 inset-x-0 z-50 flex items-end justify-around border-t border-line bg-white/95 px-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-1.5 backdrop-blur dark:bg-[#0D0E0D]/95 md:hidden"
+    >
+      {items.map((item) => {
+        const Icon = item.icon;
+        const isActive = active === item.tab;
+        if (item.isCenter) {
+          return (
+            <button
+              key={item.tab}
+              type="button"
+              onClick={() => onNavigate(item.tab)}
+              aria-current={isActive ? "page" : undefined}
+              className="relative -mt-5 flex flex-col items-center gap-1 px-2 text-[10px] font-bold touch-manipulation"
+            >
+              <span
+                className={`flex h-12 w-12 items-center justify-center rounded-2xl bg-[#D4F936] text-[#0A0B0A] shadow-[0_6px_20px_rgba(132,204,22,0.35)] transition hover:bg-[#B8E600] dark:shadow-[0_6px_20px_rgba(212,249,54,0.35)] ${
+                  isActive ? "ring-2 ring-panel" : ""
+                }`}
+              >
+                <Icon size={21} strokeWidth={2.3} />
+              </span>
+              <span className={isActive ? "text-lime" : "text-[#AEB9B1]"}>{item.label}</span>
+            </button>
+          );
+        }
+        return (
+          <button
+            key={item.tab}
+            type="button"
+            onClick={() => onNavigate(item.tab)}
+            aria-current={isActive ? "page" : undefined}
+            className={`relative flex min-w-[54px] flex-col items-center gap-1 rounded-xl px-2 py-1 text-[10px] font-semibold transition touch-manipulation ${
+              isActive ? "text-lime" : "text-[#8F9C94] hover:text-white"
+            }`}
+          >
+            <Icon size={19} strokeWidth={isActive ? 2.2 : 1.8} />
+            <span>{item.label}</span>
+            {item.badge !== undefined && item.badge > 0 && (
+              <span className="absolute right-2 top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#D4F936] px-1 text-[9px] font-bold text-[#0A0B0A]">
+                {item.badge > 9 ? "9+" : item.badge}
+              </span>
+            )}
+          </button>
+        );
+      })}
+    </nav>
   );
 }
 
@@ -423,11 +505,30 @@ function EmptyState({ title, text, action, onAction }: { title: string; text: st
   return <div className="panel flex flex-col items-center px-6 py-12 text-center"><div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-lime/10 text-lime"><BatteryCharging size={23} /></div><h3 className="mt-4 font-semibold">{title}</h3><p className="mt-2 max-w-sm text-sm leading-6 text-[#8F9C94]">{text}</p>{action && onAction && <button className="primary-button mt-5" onClick={onAction}>{action}</button>}</div>;
 }
 
-function Profile({ user }: { user: User }) {
+function Profile({ user, onLogout }: { user: User; onLogout: () => void }) {
   return (
     <section className="max-w-3xl">
       <Heading eyebrow="YOUR ACCOUNT" title="Profile & preferences" description="Your EV Share driver account." />
-      <div className="panel flex flex-col gap-5 p-6 sm:flex-row sm:items-center"><div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-lime/10 text-2xl font-bold text-lime">{user.name[0].toUpperCase()}</div><div><h2 className="text-lg font-bold">{user.name}</h2><p className="mt-1 text-sm text-[#93A097]">{user.email}</p><span className="mt-3 inline-flex rounded-full bg-lime/10 px-3 py-1 text-xs font-semibold text-lime">EV Driver</span></div></div>
+      <div className="panel flex flex-col gap-5 p-6 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-col gap-5 sm:flex-row sm:items-center">
+          <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-lime/10 text-2xl font-bold text-lime">{user.name[0].toUpperCase()}</div>
+          <div>
+            <h2 className="text-lg font-bold">{user.name}</h2>
+            <p className="mt-1 text-sm text-[#93A097]">{user.email}</p>
+            <span className="mt-3 inline-flex rounded-full bg-lime/10 px-3 py-1 text-xs font-semibold text-lime">EV Driver</span>
+          </div>
+        </div>
+        <button type="button" onClick={onLogout} className="secondary-button justify-center text-red-300 hover:border-red-500/40 hover:bg-red-950/30 md:hidden">
+          <LogOut size={16} />Log out
+        </button>
+      </div>
+      <div className="panel mt-5 flex items-center justify-between gap-4 p-5">
+        <div>
+          <h3 className="font-semibold">Appearance</h3>
+          <p className="mt-1 text-sm text-[#9BA79F]">Switch between Dark and Light mode.</p>
+        </div>
+        <ThemeToggle />
+      </div>
       <div className="panel mt-5 p-5"><h3 className="font-semibold">Privacy promise</h3><p className="mt-2 text-sm leading-6 text-[#9BA79F]">Map pins show only approximate neighbourhood locations. Exact street addresses and host arrival instructions are made available only for an accepted booking.</p></div>
     </section>
   );

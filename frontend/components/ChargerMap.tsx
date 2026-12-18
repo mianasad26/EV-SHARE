@@ -8,6 +8,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { cityCoordinates, zoneCoordinates } from "@/lib/locations";
 import { Charger } from "@/lib/api";
 import { Coordinates, drivingDistanceKm } from "@/lib/geo";
+import { useTheme } from "@/lib/theme";
 
 export type MapRouteStop = {
   charger: Charger;
@@ -195,7 +196,7 @@ function MapFallback({
     : [];
   const previewLine = previewPoints.map(([x, y]) => `${x},${y}`).join(" ");
   return (
-    <div className={`flex h-full min-h-[360px] flex-col justify-center ${fullBleed ? "bg-[#0D120F] p-4" : "panel min-h-[380px] p-6 sm:min-h-[440px]"}`}>
+    <div className={`flex h-full min-h-[360px] flex-col justify-center ${fullBleed ? "bg-ink p-4" : "panel min-h-[380px] p-6 sm:min-h-[440px]"}`}>
       <div className="mx-auto max-w-lg text-center">
         <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-amber-400/10 text-amber-300">
           <AlertTriangle size={22} />
@@ -204,19 +205,19 @@ function MapFallback({
         <p className="mt-2 text-sm leading-6 text-[#96A39A]">{reason} Your charger results are still available below.</p>
       </div>
       {fullBleed && plannedRoute && previewPoints.length > 1 && (
-        <div className="relative mx-auto mt-5 min-h-[180px] w-full max-w-4xl flex-1 overflow-hidden rounded-2xl border border-line bg-[#09100C]">
-          <div className="absolute left-4 top-4 z-10 rounded-lg border border-lime/20 bg-[#0B120D]/90 px-3 py-2 text-[10px] font-semibold text-lime">
+        <div className="relative mx-auto mt-5 min-h-[180px] w-full max-w-4xl flex-1 overflow-hidden rounded-2xl border border-line bg-ink">
+          <div className="absolute left-4 top-4 z-10 rounded-lg border border-lime/20 bg-panel/90 px-3 py-2 text-[10px] font-semibold text-lime">
             Approximate multi-waypoint route preview
           </div>
           <svg viewBox="0 0 1000 600" preserveAspectRatio="none" role="img" aria-label="Approximate route polyline from start through charging stops to destination" className="absolute inset-0 h-full w-full">
-            <polyline points={previewLine} fill="none" stroke="#22C55E" strokeWidth="7" strokeLinecap="round" strokeLinejoin="round" />
+            <polyline points={previewLine} fill="none" stroke="#D4F936" strokeWidth="7" strokeLinecap="round" strokeLinejoin="round" />
             {previewMarkers.map(([x, y], index) => (
               <circle
                 key={`${x}-${y}-${index}`}
                 cx={x}
                 cy={y}
                 r={index > 0 && index < previewMarkers.length - 1 ? 12 : 15}
-                fill={index === 0 ? "#22C55E" : index === previewMarkers.length - 1 ? "#38BDF8" : "#FBBF24"}
+                fill={index === 0 ? "#D4F936" : index === previewMarkers.length - 1 ? "#38BDF8" : "#FBBF24"}
                 stroke="#F4F7F5"
                 strokeWidth="4"
               />
@@ -235,9 +236,9 @@ function MapFallback({
       {!fullBleed && !!chargers.length && (
         <div className="mx-auto mt-6 grid w-full max-w-3xl gap-2 sm:grid-cols-2">
           {chargers.slice(0, 4).map((charger) => (
-            <div key={charger.id} className="rounded-xl border border-line bg-[#0D120F] p-3">
+            <div key={charger.id} className="rounded-xl border border-line bg-panel p-3">
               <button onClick={() => (charger.listingType === "public" ? onNavigate(charger) : onBook(charger))} className="w-full text-left hover:text-lime">
-                <span className={`mb-1 inline-flex rounded-full px-2 py-1 text-[9px] font-bold ${charger.listingType === "public" ? "bg-sky-400/10 text-sky-200" : "bg-emerald-400/10 text-emerald-200"}`}>
+                <span className={`mb-1 inline-flex rounded-full px-2 py-1 text-[9px] font-bold ${charger.listingType === "public" ? "bg-sky-400/10 text-sky-200" : "bg-lime/10 text-lime"}`}>
                   {charger.listingType === "public" ? "Public Station • Direct Charge" : "Home Charger • Host Verified"}
                 </span>
                 <span className="block truncate text-sm font-semibold">{charger.title}</span>
@@ -247,10 +248,15 @@ function MapFallback({
                 </span>
               </button>
               {charger.listingType === "public" && (
-                <button onClick={() => onNavigate(charger)} className="secondary-button mt-2 w-full justify-center py-2 text-xs">
+                <a
+                  href={`https://www.google.com/maps/dir/?api=1&destination=${charger.latitude},${charger.longitude}&travelmode=driving`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="secondary-button mt-2 w-full justify-center py-2 text-xs"
+                >
                   <Navigation size={13} />
-                  Navigate & Charge
-                </button>
+                  Google Maps
+                </a>
               )}
             </div>
           ))}
@@ -301,6 +307,11 @@ export default function ChargerMap({
   const hasFittedChargersRef = useRef(false);
   const lastFitUserLocationRef = useRef<Coordinates | null>(null);
   const lastFitAreaRef = useRef({ city: "", zone: "" });
+  const latestFocusRequestRef = useRef(focusRequest);
+  const handledFocusSequenceRef = useRef(0);
+  useEffect(() => {
+    latestFocusRequestRef.current = focusRequest;
+  }, [focusRequest]);
   const [mapReady, setMapReady] = useState(false);
   const [styleRevision, setStyleRevision] = useState(0);
   const [followingLiveLocation, setFollowingLiveLocation] = useState(false);
@@ -313,6 +324,9 @@ export default function ChargerMap({
         ? unsupportedBrowserMessage
         : ""
   );
+  const { theme } = useTheme();
+  const initialThemeRef = useRef(theme);
+  const appliedMapThemeRef = useRef(theme);
   const displayCoordinates = useMemo(() => spreadNearbyChargers(chargers), [chargers]);
   const navigationOrigin = navigationTarget && !plannedRoute ? userLocation : null;
 
@@ -325,10 +339,15 @@ export default function ChargerMap({
     readyRef.current = false;
     let map: mapboxgl.Map;
     try {
+      const initialStyle =
+        initialThemeRef.current === "light"
+          ? "mapbox://styles/mapbox/light-v11"
+          : "mapbox://styles/mapbox/dark-v11";
+      appliedMapThemeRef.current = initialThemeRef.current;
       map = new mapboxgl.Map({
         accessToken: MAPBOX_TOKEN,
         container,
-        style: "mapbox://styles/mapbox/dark-v11",
+        style: initialStyle,
         projection: "mercator",
         center: [PAKISTAN_CENTER[0], PAKISTAN_CENTER[1]],
         zoom: 5,
@@ -380,12 +399,36 @@ export default function ChargerMap({
 
   useEffect(() => {
     const map = mapRef.current;
+    if (!map || !mapReady || appliedMapThemeRef.current === theme) return;
+    appliedMapThemeRef.current = theme;
+    const nextStyle =
+      theme === "light"
+        ? "mapbox://styles/mapbox/light-v11"
+        : "mapbox://styles/mapbox/dark-v11";
+    const onStyleLoad = () => setStyleRevision((revision) => revision + 1);
+    map.once("style.load", onStyleLoad);
+    map.setStyle(nextStyle);
+    return () => {
+      map.off("style.load", onStyleLoad);
+    };
+  }, [mapReady, theme]);
+
+  useEffect(() => {
+    const map = mapRef.current;
     if (!map || !mapReady) return;
     const previousLocation = lastFitUserLocationRef.current;
     const locationChanged = userLocation
       ? !previousLocation || userLocation[0] !== previousLocation[0] || userLocation[1] !== previousLocation[1]
       : previousLocation !== null;
     const areaChanged = city !== lastFitAreaRef.current.city || zone !== lastFitAreaRef.current.zone;
+    const pendingFocus = latestFocusRequestRef.current;
+    if (pendingFocus && pendingFocus.sequence > handledFocusSequenceRef.current) {
+      hasFittedInitialViewRef.current = true;
+      if (chargers.length > 0) hasFittedChargersRef.current = true;
+      lastFitUserLocationRef.current = userLocation;
+      lastFitAreaRef.current = { city, zone };
+      return;
+    }
     if (
       rangeKm !== null &&
       hasFittedInitialViewRef.current &&
@@ -442,13 +485,13 @@ export default function ChargerMap({
         id: "charger-privacy-fill",
         type: "fill",
         source: "charger-privacy-radii",
-        paint: { "fill-color": "#22C55E", "fill-opacity": 0.08 }
+        paint: { "fill-color": "#D4F936", "fill-opacity": 0.08 }
       });
       map.addLayer({
         id: "charger-privacy-outline",
         type: "line",
         source: "charger-privacy-radii",
-        paint: { "line-color": "#22C55E", "line-opacity": 0.48, "line-width": 1 }
+        paint: { "line-color": "#D4F936", "line-opacity": 0.5, "line-width": 1 }
       });
     } else {
       (map.getSource("charger-privacy-radii") as mapboxgl.GeoJSONSource).setData(collection);
@@ -473,10 +516,12 @@ export default function ChargerMap({
       element.style.cursor = "pointer";
       element.style.fontSize = "12px";
       element.style.fontWeight = "700";
-      element.style.border = isRouteStop ? "2.5px solid #FBBF24" : "2px solid #07120A";
-      element.style.backgroundColor = isPublic ? "#38BDF8" : "#22C55E";
-      element.style.color = "#07120A";
-      element.style.boxShadow = "0 4px 12px rgba(0, 0, 0, 0.45)";
+      element.style.border = isRouteStop ? "2.5px solid #FBBF24" : isPublic ? "2px solid #D4F936" : "2px solid #0A0B0A";
+      element.style.backgroundColor = isPublic ? "#141614" : "#D4F936";
+      element.style.color = isPublic ? "#D4F936" : "#0A0B0A";
+      element.style.boxShadow = isPublic
+        ? "0 0 0 4px rgba(212, 249, 54, 0.16), 0 4px 12px rgba(0, 0, 0, 0.5)"
+        : "0 0 0 4px rgba(212, 249, 54, 0.22), 0 4px 12px rgba(0, 0, 0, 0.5)";
       element.textContent = "⚡";
       element.setAttribute(
         "aria-label",
@@ -500,26 +545,33 @@ export default function ChargerMap({
         distance.textContent = `${drivingDistanceKm(userLocation, [charger.latitude, charger.longitude]).toFixed(1)} km away`;
         popupContent.append(distance);
       }
-      const bookingButton = document.createElement("button");
-      bookingButton.type = "button";
-      bookingButton.className = "evshare-map-popup-action";
-      bookingButton.textContent = isPublic ? "Navigate & Charge" : "Request Booking";
-      bookingButton.addEventListener("click", () => (isPublic ? onNavigate(charger) : onBook(charger)));
-      const navigationButton = document.createElement("button");
-      navigationButton.type = "button";
-      navigationButton.className = "evshare-map-popup-nav";
-      navigationButton.textContent = "Open Google Maps";
-      navigationButton.addEventListener("click", () => {
-        const directions = new URLSearchParams({
-          api: "1",
-          destination: `${charger.latitude},${charger.longitude}`,
-          travelmode: "driving"
+      if (isPublic) {
+        const mapsButton = document.createElement("button");
+        mapsButton.type = "button";
+        mapsButton.className = "evshare-map-popup-action";
+        mapsButton.textContent = "Open Google Maps";
+        mapsButton.addEventListener("click", () => {
+          const directions = new URLSearchParams({
+            api: "1",
+            destination: `${charger.latitude},${charger.longitude}`,
+            travelmode: "driving"
+          });
+          window.open(`https://www.google.com/maps/dir/?${directions.toString()}`, "_blank", "noopener,noreferrer");
         });
-        if (userLocation) directions.set("origin", `${userLocation[0]},${userLocation[1]}`);
-        window.open(`https://www.google.com/maps/dir/?${directions.toString()}`, "_blank", "noopener,noreferrer");
-      });
-      popupContent.append(title, area, listingBadge, details, bookingButton);
-      if (isPublic) popupContent.append(navigationButton);
+        const routeButton = document.createElement("button");
+        routeButton.type = "button";
+        routeButton.className = "evshare-map-popup-nav";
+        routeButton.textContent = "Show Route on Map";
+        routeButton.addEventListener("click", () => onNavigate(charger));
+        popupContent.append(title, area, listingBadge, details, mapsButton, routeButton);
+      } else {
+        const bookingButton = document.createElement("button");
+        bookingButton.type = "button";
+        bookingButton.className = "evshare-map-popup-action";
+        bookingButton.textContent = "Request Booking";
+        bookingButton.addEventListener("click", () => onBook(charger));
+        popupContent.append(title, area, listingBadge, details, bookingButton);
+      }
 
       const popup = new mapboxgl.Popup({
         offset: 16,
@@ -540,13 +592,16 @@ export default function ChargerMap({
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady || !focusRequest) return;
+    if (handledFocusSequenceRef.current === focusRequest.sequence) return;
     const marker = markerByChargerIdRef.current.get(focusRequest.chargerId);
     if (!marker) return;
+    handledFocusSequenceRef.current = focusRequest.sequence;
     const position = marker.getLngLat();
     if (!fullBleed) containerRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
     map.flyTo({ center: [position.lng, position.lat], zoom: Math.max(map.getZoom(), 14), duration: 900 });
-    if (marker.getPopup() && !marker.getPopup()?.isOpen()) marker.togglePopup();
-  }, [focusRequest, fullBleed, mapReady]);
+    const popup = marker.getPopup();
+    if (popup && !popup.isOpen()) marker.togglePopup();
+  }, [focusRequest, fullBleed, mapReady, styleRevision]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -590,13 +645,13 @@ export default function ChargerMap({
         id: "ev-range-fill",
         type: "fill",
         source: "ev-range",
-        paint: { "fill-color": "#10B981", "fill-opacity": 0.12 }
+        paint: { "fill-color": "#D4F936", "fill-opacity": 0.1 }
       });
       map.addLayer({
         id: "ev-range-outline",
         type: "line",
         source: "ev-range",
-        paint: { "line-color": "#34D399", "line-opacity": 0.85, "line-width": 2, "line-dasharray": [2, 1] }
+        paint: { "line-color": "#B8E600", "line-opacity": 0.85, "line-width": 2, "line-dasharray": [2, 1] }
       });
     } else {
       (map.getSource("ev-range") as mapboxgl.GeoJSONSource).setData(feature);
@@ -635,21 +690,21 @@ export default function ChargerMap({
         type: "line",
         source: "navigation-route",
         layout: { "line-cap": "round", "line-join": "round" },
-        paint: { "line-color": "#22C55E", "line-width": 15, "line-blur": 7, "line-opacity": fullBleed ? 0.4 : 0.1 }
+        paint: { "line-color": "#D4F936", "line-width": 15, "line-blur": 7, "line-opacity": fullBleed ? 0.35 : 0.12 }
       });
       map.addLayer({
         id: "navigation-route-casing",
         type: "line",
         source: "navigation-route",
         layout: { "line-cap": "round", "line-join": "round" },
-        paint: { "line-color": "#064E3B", "line-width": 8, "line-opacity": 0.95 }
+        paint: { "line-color": "#262A26", "line-width": 8, "line-opacity": 0.95 }
       });
       map.addLayer({
         id: "navigation-route-line",
         type: "line",
         source: "navigation-route",
         layout: { "line-cap": "round", "line-join": "round" },
-        paint: { "line-color": fullBleed ? "#22C55E" : "#38BDF8", "line-width": 5, "line-opacity": 1 }
+        paint: { "line-color": fullBleed ? "#D4F936" : "#38BDF8", "line-width": 5, "line-opacity": 1 }
       });
     }
     const requestId = ++routeRequestRef.current;
@@ -803,10 +858,10 @@ export default function ChargerMap({
             type="button"
             aria-pressed={followingLiveLocation || followUserLocation}
             disabled={followUserLocation}
-            className={`absolute left-4 top-4 z-20 pointer-events-auto rounded-lg border px-3 py-2 text-xs font-semibold shadow-lg ${
+            className={`absolute left-3 top-3 z-20 pointer-events-auto rounded-lg border px-3 py-2 text-xs font-semibold shadow-lg ${
               followingLiveLocation || followUserLocation
-                ? "border-sky-300/50 bg-sky-950/90 text-sky-200"
-                : "border-line bg-[#0B0F0E]/90 text-[#C2CCC5]"
+                ? "border-lime/50 bg-panel/95 text-lime"
+                : "border-line bg-ink/90 text-[#C2CCC5]"
             }`}
             onClick={() => {
               if (!followingLiveLocation && !navigator.geolocation) {
@@ -827,13 +882,13 @@ export default function ChargerMap({
                   ? "Live GPS Follow"
                   : "Follow Live Location"}
           </button>
-          <div className="pointer-events-none absolute bottom-4 left-4 z-10 flex items-center gap-2 rounded-lg border border-line bg-[#0B0F0E]/90 px-3 py-2 text-[11px] text-[#C2CCC5]">
+          <div className="pointer-events-none absolute bottom-4 left-4 z-10 flex items-center gap-2 rounded-lg border border-line bg-ink/90 px-3 py-2 text-[11px] text-[#C2CCC5]">
             <MapPin size={13} className={userLocation ? "text-sky-400" : "text-lime"} />
             {userLocation ? "Blue pin: you are here" : "Approximate charger locations"} · home pins use 450 m privacy radius
             {rangeKm !== null && ` · ~${rangeKm} km driving reach`}
           </div>
           {(locationError || (routeNotice && (plannedRoute || navigationTarget) && !plannedRoute?.roadGeometry?.length)) && (
-            <div role="status" className="absolute bottom-16 right-4 z-10 max-w-sm rounded-lg border border-amber-300/30 bg-[#0B0F0E]/95 px-3 py-2 text-[11px] leading-5 text-amber-100">
+            <div role="status" className="absolute bottom-16 right-4 z-10 max-w-sm rounded-lg border border-amber-300/30 bg-ink/95 px-3 py-2 text-[11px] leading-5 text-amber-100">
               {locationError || routeNotice}
             </div>
           )}

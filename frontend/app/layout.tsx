@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import PwaServiceWorker from "@/components/PwaServiceWorker";
+import { ThemeProvider } from "@/lib/theme";
 import "mapbox-gl/dist/mapbox-gl.css";
 import "./globals.css";
 
@@ -69,16 +70,21 @@ export const metadata: Metadata = {
   manifest: "/manifest.json"
 };
 
+const themeInitScript = `(function(){try{var t=localStorage.getItem("evshare-theme");var m=t==="light"?"light":"dark";var r=document.documentElement;if(m==="dark"){r.classList.add("dark");}else{r.classList.remove("dark");}r.dataset.theme=m;r.style.colorScheme=m;}catch(e){document.documentElement.classList.add("dark");}})();`;
+
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en">
+    <html lang="en" className="dark" suppressHydrationWarning>
       <body>
-        <PwaServiceWorker />
-        <script
-          type="application/ld+json"
-          dangerouslySetInnerHTML={{ __html: JSON.stringify(organizationJsonLd).replace(/</g, "\\u003c") }}
-        />
-        {children}
+        <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
+        <ThemeProvider>
+          <PwaServiceWorker />
+          <script
+            type="application/ld+json"
+            dangerouslySetInnerHTML={{ __html: JSON.stringify(organizationJsonLd).replace(/</g, "\\u003c") }}
+          />
+          {children}
+        </ThemeProvider>
       </body>
     </html>
   );

@@ -801,7 +801,7 @@ export default function EvRoutePlanner({
   }
 
   return (
-    <div className="grid h-full min-h-0 w-full grid-cols-1 gap-4 overflow-y-auto p-4 sm:p-6 lg:grid-cols-[minmax(330px,0.82fr)_minmax(0,1.5fr)] lg:gap-6 lg:overflow-hidden lg:p-7">
+    <div className="grid h-full min-h-0 w-full grid-cols-1 gap-4 overflow-y-auto p-4 pb-24 sm:p-6 md:pb-6 lg:grid-cols-[minmax(330px,0.82fr)_minmax(0,1.5fr)] lg:gap-6 lg:overflow-hidden lg:p-7">
       <aside className="min-w-0 lg:overflow-y-auto lg:pr-1">
         <section className="rounded-2xl border border-line bg-panel p-4 sm:p-5">
           <div className="mb-5">
@@ -817,7 +817,7 @@ export default function EvRoutePlanner({
                 {CITY_NAMES.map((city) => <option key={city} value={city}>{city}</option>)}
               </select>
             </label>
-            <button type="button" aria-label="Swap start and destination" onClick={swapLocations} className="absolute right-2 top-[45px] z-10 flex h-8 w-8 items-center justify-center rounded-full border border-line bg-[#131A16] text-lime hover:border-lime/40">
+            <button type="button" aria-label="Swap start and destination" onClick={swapLocations} className="absolute right-2 top-[45px] z-10 flex h-8 w-8 items-center justify-center rounded-full border border-line bg-panel text-lime hover:border-lime/50">
               <ArrowDownUp size={15} />
             </button>
             <label className="block text-[11px] font-semibold text-[#9BA79F]">To
@@ -841,7 +841,7 @@ export default function EvRoutePlanner({
                 : "Choose a vehicle from the list"}
             </span>
             {vehicleDropdownOpen && (
-              <div id="ev-model-options" className="mt-2 rounded-xl border border-line bg-[#0A0F0C] p-2">
+              <div id="ev-model-options" className="mt-2 rounded-xl border border-line bg-[var(--ev-field-bg)] p-2">
                 <div className="mb-2 flex flex-wrap gap-1">
                   {VEHICLE_BRAND_FILTERS.map((filter) => (
                     <button key={filter} type="button" aria-pressed={vehicleBrandFilter === filter} onClick={() => { setVehicleBrandFilter(filter); setVehicleSearch(""); }}
@@ -862,7 +862,7 @@ export default function EvRoutePlanner({
                   {!vehicleOptions.length && <p className="p-2 text-[10px] text-[#829087]">No models match this filter.</p>}
                 </div>
                 <button type="button" onClick={() => { setShowCustomVehicleForm((open) => !open); setCustomVehicleMessage(""); }}
-                  className="mt-2 flex w-full items-center gap-1.5 border-t border-line pt-2 text-left text-[10px] font-bold text-lime hover:text-lime/80">
+                  className="mt-2 flex w-full items-center gap-1.5 border-t border-line pt-2 text-left text-[10px] font-bold text-lime hover:text-[#B8E600]">
                   <Plus size={13} />Add Custom EV
                 </button>
                 {showCustomVehicleForm && (
@@ -889,7 +889,7 @@ export default function EvRoutePlanner({
                         </select>
                       </label>
                     </div>
-                    <button type="button" onClick={saveCustomVehicle} className="flex w-full items-center justify-center gap-1 rounded-lg bg-lime px-3 py-2 text-[10px] font-bold text-[#07120A]"><Plus size={13} />Save Custom EV</button>
+                    <button type="button" onClick={saveCustomVehicle} className="flex w-full items-center justify-center gap-1 rounded-lg bg-[#D4F936] px-3 py-2 text-[10px] font-bold text-[#0A0B0A] hover:bg-[#B8E600]"><Plus size={13} />Save Custom EV</button>
                   </div>
                 )}
                 {customVehicleMessage && <p role="status" className="mt-2 text-[9px] leading-4 text-amber-200">{customVehicleMessage}</p>}
@@ -897,20 +897,20 @@ export default function EvRoutePlanner({
             )}
           </section>
 
-          <div className="mt-4 rounded-xl border border-line bg-[#111713] p-3.5">
+          <div className="mt-4 rounded-xl border border-line bg-[var(--ev-field-bg)] p-3.5">
             <div className="flex items-center justify-between text-xs font-semibold">
               <span>Battery — Leaving with {batteryPercent}%</span>
               <BatteryCharging size={15} className="text-lime" />
             </div>
             <input className="mt-4 block w-full accent-lime" type="range" min="0" max="100" step="1" value={batteryPercent} onChange={(event) => setBatteryPercent(Number(event.target.value))} aria-label="Battery level when leaving" />
             <div className="mt-2 flex items-center justify-between text-[10px] text-[#829087]">
-              <span>0%</span><span className="font-semibold text-lime">~{safeStartingRangeKm} km to 20% reserve</span><span>100%</span>
+              <span>0%</span><span className="rounded-full border border-lime/30 bg-lime/10 px-2 py-0.5 font-semibold text-lime">~{safeStartingRangeKm} km to 20% reserve</span><span>100%</span>
             </div>
             <p className="mt-2 text-[9px] leading-4 text-[#76837A]">Highway estimate uses 72% of rated range at 110 km/h with A/C. Route legs preserve a 20% battery reserve.</p>
           </div>
 
           {error && <p role="alert" className="mt-3 rounded-lg border border-amber-300/20 bg-amber-300/[.05] p-2.5 text-xs leading-5 text-amber-200">{error}</p>}
-          <button type="button" disabled={!selectedVehicle} onClick={() => calculateSelectedRoute()} className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl bg-lime px-4 py-3.5 text-sm font-bold text-[#07120A] transition hover:bg-lime/90 disabled:cursor-not-allowed disabled:opacity-50">
+          <button type="button" disabled={!selectedVehicle} onClick={() => calculateSelectedRoute()} className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl bg-[#D4F936] px-4 py-3.5 text-sm font-bold text-[#0A0B0A] transition hover:bg-[#B8E600] disabled:cursor-not-allowed disabled:opacity-50">
             <Route size={17} />Plan Route
           </button>
 
@@ -957,7 +957,7 @@ function TripTimeline({
 }) {
   return (
     <div className="space-y-4 pb-3">
-      <section className="rounded-2xl border border-lime/20 bg-gradient-to-br from-lime/[.12] via-[#111713] to-panel p-4 sm:p-5">
+      <section className="rounded-2xl border border-lime/30 bg-gradient-to-br from-lime/20 via-panel to-panel p-4 dark:border-lime/25 dark:from-lime/[.12] dark:via-[#141614] dark:to-panel sm:p-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <p className="text-[10px] font-bold tracking-[.16em] text-lime">CITY-BY-CITY HIGHWAY PLAN</p>
@@ -990,7 +990,7 @@ function TripTimeline({
           <span className="rounded-full border border-line px-2.5 py-1 text-[9px] font-semibold text-[#AEB9B1]">{route.destinationReachableWithStops ? "Safe range planned" : "Review route coverage"}</span>
         </div>
 
-        <div className="relative space-y-2 before:absolute before:bottom-5 before:left-[15px] before:top-5 before:w-px before:bg-[#29352D]">
+        <div className="relative space-y-2 before:absolute before:bottom-5 before:left-[15px] before:top-5 before:w-px before:bg-line">
           <TimelineLocation title="Start" detail={route.startLabel} trailing={`Leave on ${route.startingBatteryPercent}%`} icon="start" />
           {route.timeline.map((item) => item.type === "drive"
             ? <DrivingLegCard key={item.id} leg={item.leg} />
@@ -1013,15 +1013,15 @@ function ChargingStopCard({
   const stationMapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${stop.charger.latitude},${stop.charger.longitude}`)}`;
   return (
     <section className="relative py-1 pl-10">
-      <span className="absolute left-[6px] top-4 z-[1] flex h-5 w-5 items-center justify-center rounded-full border border-lime/40 bg-lime/15 text-lime shadow-[0_0_16px_rgba(34,197,94,.35)]"><Zap size={11} /></span>
-      <div className="rounded-xl border border-lime/25 bg-gradient-to-br from-lime/[.08] via-[#151B16] to-[#111713] p-3.5 shadow-[0_0_24px_rgba(34,197,94,.06)] sm:p-4">
+      <span className="absolute left-[6px] top-4 z-[1] flex h-5 w-5 items-center justify-center rounded-full border border-lime/40 bg-lime/15 text-lime shadow-[0_0_16px_rgba(212,249,54,.35)]"><Zap size={11} /></span>
+      <div className="rounded-xl border border-lime/30 bg-gradient-to-br from-lime/15 via-panel to-panel p-3.5 shadow-[0_0_24px_rgba(132,204,22,.08)] dark:border-lime/25 dark:from-lime/[.08] dark:via-[#141614] dark:to-[#0A0B0A] dark:shadow-[0_0_24px_rgba(212,249,54,.06)] sm:p-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
             <p className="text-[9px] font-bold uppercase tracking-[.15em] text-lime">Charging Stop · {stop.charger.power_kw} kW DC</p>
             <h4 className="mt-1 text-sm font-bold leading-5">{stop.charger.title}</h4>
             <p className="mt-1 text-[10px] text-[#A2AEA5]">{stop.charger.zone}, {stop.charger.city} · Arrive at {stop.arrivalBatteryPercent}%</p>
           </div>
-          <a href={stationMapsUrl} target="_blank" rel="noreferrer" className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-sky-300/35 bg-sky-300/[.07] px-3 py-2 text-[10px] font-bold text-sky-200 transition hover:bg-sky-300/[.12]">
+          <a href={stationMapsUrl} target="_blank" rel="noreferrer" className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-lime/40 bg-lime/20 px-3 py-2 text-[10px] font-bold text-lime transition hover:bg-lime/30 dark:bg-lime/10 dark:hover:bg-lime/20">
             <MapPin size={13} />Open Station in Google Maps
           </a>
         </div>
@@ -1030,7 +1030,7 @@ function ChargingStopCard({
             const selected = stop.targetBatteryPercent === option.targetPercent;
             return (
               <button key={option.targetPercent} type="button" aria-pressed={selected} onClick={() => onChargeTarget(stop.charger.id, option.targetPercent)}
-                className={`rounded-lg border px-2 py-2.5 text-center transition ${selected ? "border-lime/50 bg-lime/10 text-lime" : "border-line bg-[#0E130F] text-[#B5C0B9] hover:border-[#536158]"}`}>
+                className={`rounded-lg border px-2 py-2.5 text-center transition ${selected ? "border-lime/60 bg-lime/20 text-lime dark:border-lime/50 dark:bg-lime/10" : "border-line bg-[var(--ev-field-bg)] text-[#B5C0B9] hover:border-lime/40"}`}>
                 <span className="block text-[11px] font-bold">{option.targetPercent}%{option.targetPercent === 85 && <span className="ml-1 text-[8px]">RECOMMENDED</span>}</span>
                 <span className="mt-1 block text-[9px]">{option.chargeMinutes} min · PKR {option.costPkr.toLocaleString()}</span>
                 <span className="mt-0.5 block text-[8px] text-[#829087]">~{option.rangeToReserveKm} km to 20% reserve</span>
@@ -1047,8 +1047,8 @@ function ChargingStopCard({
 function DrivingLegCard({ leg }: { leg: DrivingLeg }) {
   return (
     <div className="relative py-1 pl-10">
-      <span className="absolute left-[12px] top-4 z-[1] h-2 w-2 rounded-full border border-[#66756A] bg-[#19231C]" />
-      <div className="rounded-lg border border-line/75 bg-[#101511] px-3 py-2.5">
+      <span className="absolute left-[12px] top-4 z-[1] h-2 w-2 rounded-full border border-[#5A635A] bg-panel" />
+      <div className="rounded-lg border border-line/75 bg-[var(--ev-field-bg)] px-3 py-2.5">
         <p className="text-[10px] font-semibold text-[#D4DDD6]">
           Drive {leg.distanceKm} km <span className="text-lime">via {leg.roadName}</span>
         </p>
@@ -1059,7 +1059,7 @@ function DrivingLegCard({ leg }: { leg: DrivingLeg }) {
 }
 
 function TripMetric({ label, value }: { label: string; value: string }) {
-  return <div className="rounded-lg bg-black/20 px-2.5 py-2"><p className="text-[8px] uppercase tracking-wide text-[#829087]">{label}</p><p className="mt-0.5 truncate text-[11px] font-bold text-white">{value}</p></div>;
+  return <div className="rounded-lg bg-black/[0.04] px-2.5 py-2 dark:bg-black/20"><p className="text-[8px] uppercase tracking-wide text-[#829087]">{label}</p><p className="mt-0.5 truncate text-[11px] font-bold text-white">{value}</p></div>;
 }
 
 function TimelineLocation({
@@ -1075,7 +1075,7 @@ function TimelineLocation({
 }) {
   return (
     <div className="relative flex items-center gap-3 py-2 pl-10">
-      <span className={`absolute left-[6px] z-[1] flex h-5 w-5 items-center justify-center rounded-full ${icon === "start" ? "bg-lime text-[#07120A]" : "border border-sky-300/40 bg-sky-300/10 text-sky-200"}`}>
+      <span className={`absolute left-[6px] z-[1] flex h-5 w-5 items-center justify-center rounded-full ${icon === "start" ? "bg-[#D4F936] text-[#0A0B0A]" : "border border-sky-300/40 bg-sky-300/10 text-sky-200"}`}>
         <MapPin size={11} />
       </span>
       <div className="min-w-0 flex-1"><p className="text-[9px] font-bold uppercase tracking-[.14em] text-[#829087]">{title}</p><p className="mt-0.5 truncate text-[11px] font-semibold">{detail}</p></div>
