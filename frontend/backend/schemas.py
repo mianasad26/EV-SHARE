@@ -181,8 +181,22 @@ class BookingResponse(BaseModel):
         return _decode_photos(value)
 
 
+class AIChatCharger(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+    city: str = Field(min_length=1, max_length=100)
+    zone: str = Field(default="", max_length=120)
+    area: str = Field(default="", max_length=120)
+    connector_type: str = Field(default="CCS2", max_length=40)
+    power_kw: float = Field(gt=0, le=1000)
+    price_per_kwh: float = Field(gt=0, le=10000)
+    listingType: str | None = Field(default=None, max_length=20)
+    availability: str = Field(default="Available", max_length=120)
+    is_available: bool = True
+
+
 class AIChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=2000)
+    chargers: list[AIChatCharger] | None = Field(default=None, max_length=500)
 
 
 class AIChatResponse(BaseModel):
